@@ -5,6 +5,7 @@ Welcome to the Arecanut Auction Platform documentation!
 ## 📚 Available Documentation
 
 ### 1. [Project Overview](./PROJECT_OVERVIEW.md)
+
 **Start here if you're new to the project**
 
 - Introduction and problem statement
@@ -15,7 +16,8 @@ Welcome to the Arecanut Auction Platform documentation!
 - Database schema overview
 
 ### 2. [Installation Guide](./INSTALLATION.md)
-**Complete setup instructions**
+
+**Local development setup only**
 
 - Prerequisites and requirements
 - Step-by-step installation for Windows/Linux/Mac
@@ -25,7 +27,25 @@ Welcome to the Arecanut Auction Platform documentation!
 - Troubleshooting common installation issues
 - Production deployment checklist
 
-### 3. [API Documentation](./API_DOCUMENTATION.md)
+### 3. [GitHub Deployment Guide](./DEPLOY_FROM_GITHUB.md)
+
+**Fast AWS deploy path from this repo**
+
+- Clone from GitHub or use your local checkout
+- Deploy backend to Elastic Beanstalk
+- Host frontend on S3 and CloudFront
+- Keep the GitHub repo as the source of truth
+
+### 4. [Repository Map](./REPO_MAP.md)
+
+**Quick file and folder lookup**
+
+- Main backend and frontend entry points
+- Environment files and deploy files
+- Important files to edit for hosting
+
+### 5. [API Documentation](./API_DOCUMENTATION.md)
+
 **Complete API reference**
 
 - All API endpoints with examples
@@ -36,7 +56,8 @@ Welcome to the Arecanut Auction Platform documentation!
 - Testing examples with cURL
 - Role-based access control matrix
 
-### 4. [User Guide](./USER_GUIDE.md)
+### 6. [User Guide](./USER_GUIDE.md)
+
 **How to use the platform**
 
 - Getting started guide
@@ -47,7 +68,8 @@ Welcome to the Arecanut Auction Platform documentation!
 - Tips and best practices
 - Glossary of terms
 
-### 5. [Known Issues](./KNOWN_ISSUES.md)
+### 7. [Known Issues](./KNOWN_ISSUES.md)
+
 **Current limitations and bugs**
 
 - Critical issues
@@ -59,7 +81,8 @@ Welcome to the Arecanut Auction Platform documentation!
 - Workarounds and temporary solutions
 - Feature requests and roadmap
 
-### 6. [Contributing Guidelines](./CONTRIBUTING.md)
+### 8. [Contributing Guidelines](./CONTRIBUTING.md)
+
 **How to contribute to the project**
 
 - Code of conduct
@@ -70,7 +93,8 @@ Welcome to the Arecanut Auction Platform documentation!
 - Testing requirements
 - Documentation standards
 
-### 7. [Design Analysis](./DESIGN_ANALYSIS.md)
+### 9. [Design Analysis](./DESIGN_ANALYSIS.md)
+
 **Comprehensive project review**
 
 - Executive summary and ratings
@@ -86,19 +110,21 @@ Welcome to the Arecanut Auction Platform documentation!
 ## 🚀 Quick Start
 
 ### For Users
-1. Read [Installation Guide](./INSTALLATION.md)
-2. Follow setup instructions
-3. Refer to [User Guide](./USER_GUIDE.md) for usage
+
+1. Read [GitHub Deployment Guide](./DEPLOY_FROM_GITHUB.md)
+2. Refer to [User Guide](./USER_GUIDE.md) for usage
 
 ### For Developers
+
 1. Read [Project Overview](./PROJECT_OVERVIEW.md)
-2. Set up development environment using [Installation Guide](./INSTALLATION.md)
+2. Check [Repository Map](./REPO_MAP.md)
 3. Check [API Documentation](./API_DOCUMENTATION.md)
 4. Review [Contributing Guidelines](./CONTRIBUTING.md)
 5. Look at [Known Issues](./KNOWN_ISSUES.md) for areas to contribute
 
 ### For Administrators
-1. Read [Installation Guide](./INSTALLATION.md)
+
+1. Read [GitHub Deployment Guide](./DEPLOY_FROM_GITHUB.md)
 2. Focus on Admin section in [User Guide](./USER_GUIDE.md)
 3. Review [Known Issues](./KNOWN_ISSUES.md) for limitations
 4. Check security sections in all docs
@@ -108,24 +134,28 @@ Welcome to the Arecanut Auction Platform documentation!
 ## 📖 Reading Path by Role
 
 ### New User (Farmer/Trader)
+
 ```
-Installation Guide → User Guide → API Documentation (optional)
+GitHub Deployment Guide → User Guide → API Documentation (optional)
 ```
 
 ### Developer/Contributor
+
 ```
-Project Overview → Installation Guide → API Documentation → 
+Project Overview → Repository Map → API Documentation →
 Contributing Guidelines → Known Issues
 ```
 
 ### Project Manager/Stakeholder
+
 ```
 Project Overview → Known Issues → User Guide
 ```
 
 ### System Administrator
+
 ```
-Installation Guide → Known Issues → API Documentation → 
+GitHub Deployment Guide → Known Issues → API Documentation →
 Project Overview
 ```
 
@@ -136,7 +166,7 @@ Project Overview
 ### Common Questions
 
 **"How do I install the project?"**
-→ [Installation Guide](./INSTALLATION.md)
+→ [GitHub Deployment Guide](./DEPLOY_FROM_GITHUB.md)
 
 **"How do I create an auction?"**
 → [User Guide - Farmer Section](./USER_GUIDE.md#farmer-guide)
@@ -172,27 +202,31 @@ Project Overview
 
 ## 📊 Documentation Status
 
-| Document | Status | Last Updated | Completeness |
-|----------|--------|--------------|--------------|
-| PROJECT_OVERVIEW.md | ✅ Complete | Dec 25, 2025 | 100% |
-| INSTALLATION.md | ✅ Complete | Dec 25, 2025 | 100% |
-| API_DOCUMENTATION.md | ✅ Complete | Dec 25, 2025 | 100% |
-| USER_GUIDE.md | ✅ Complete | Dec 25, 2025 | 100% |
-| KNOWN_ISSUES.md | ✅ Complete | Dec 25, 2025 | 100% |
-| CONTRIBUTING.md | ✅ Complete | Dec 25, 2025 | 100% |
-| DESIGN_ANALYSIS.md | ✅ Complete | Dec 25, 2025 | 100% |
+| Document              | Status      | Last Updated | Completeness |
+| --------------------- | ----------- | ------------ | ------------ |
+| DEPLOY_FROM_GITHUB.md | ✅ Complete | Jun 02, 2026 | 100%         |
+| REPO_MAP.md           | ✅ Complete | Jun 02, 2026 | 100%         |
+| PROJECT_OVERVIEW.md   | ✅ Complete | Dec 25, 2025 | 100%         |
+| INSTALLATION.md       | ✅ Complete | Dec 25, 2025 | 100%         |
+| API_DOCUMENTATION.md  | ✅ Complete | Dec 25, 2025 | 100%         |
+| USER_GUIDE.md         | ✅ Complete | Dec 25, 2025 | 100%         |
+| KNOWN_ISSUES.md       | ✅ Complete | Dec 25, 2025 | 100%         |
+| CONTRIBUTING.md       | ✅ Complete | Dec 25, 2025 | 100%         |
+| DESIGN_ANALYSIS.md    | ✅ Complete | Dec 25, 2025 | 100%         |
 
 ---
 
 ## 🔄 Documentation Updates
 
 This documentation is actively maintained. If you find:
+
 - Outdated information
 - Missing details
 - Errors or typos
 - Areas needing clarification
 
 Please:
+
 1. Open an issue on GitHub
 2. Submit a pull request with corrections
 3. Contact the development team
@@ -204,6 +238,8 @@ Please:
 ```
 docs/
 ├── README.md (this file)
+├── DEPLOY_FROM_GITHUB.md
+├── REPO_MAP.md
 ├── PROJECT_OVERVIEW.md
 ├── INSTALLATION.md
 ├── API_DOCUMENTATION.md
@@ -218,6 +254,7 @@ docs/
 ## 🎯 Documentation Goals
 
 Our documentation aims to be:
+
 - **Comprehensive:** Cover all aspects of the project
 - **Clear:** Easy to understand for all skill levels
 - **Accurate:** Up-to-date and correct
@@ -251,6 +288,7 @@ If documentation doesn't answer your question:
 ## 📝 Contributing to Documentation
 
 Documentation contributions are welcome! See [Contributing Guidelines](./CONTRIBUTING.md) for:
+
 - Documentation style guide
 - How to submit documentation PRs
 - Documentation review process
@@ -260,15 +298,19 @@ Documentation contributions are welcome! See [Contributing Guidelines](./CONTRIB
 ## 🌟 Documentation Highlights
 
 ### Architecture Diagram
+
 See [Project Overview - System Architecture](./PROJECT_OVERVIEW.md#system-architecture) for a visual representation of the system.
 
 ### Complete API Reference
+
 See [API Documentation](./API_DOCUMENTATION.md) for all 12+ documented endpoints with examples.
 
 ### Step-by-Step Guides
+
 See [User Guide](./USER_GUIDE.md) for detailed walkthroughs of all features.
 
 ### Troubleshooting
+
 See [Installation Guide - Troubleshooting](./INSTALLATION.md#troubleshooting) and [Known Issues](./KNOWN_ISSUES.md) for solutions.
 
 ---
@@ -276,6 +318,7 @@ See [Installation Guide - Troubleshooting](./INSTALLATION.md#troubleshooting) an
 ## ✅ Completeness Checklist
 
 This documentation covers:
+
 - ✅ Installation and setup
 - ✅ System architecture
 - ✅ All API endpoints
@@ -297,6 +340,6 @@ This documentation covers:
 
 ---
 
-*Thank you for using the Arecanut Auction Platform!*
+_Thank you for using the Arecanut Auction Platform!_
 
 For the latest updates, visit the project repository.

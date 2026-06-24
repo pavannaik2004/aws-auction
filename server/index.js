@@ -26,7 +26,8 @@ const authLimiter = rateLimit({
 });
 
 // Middleware
-app.use(cors());
+const corsOrigin = process.env.CORS_ORIGIN;
+app.use(cors({ origin: corsOrigin ? corsOrigin.split(",") : true }));
 app.use(express.json());
 // Rate limiting temporarily disabled for development
 // app.use('/api/', generalLimiter);
@@ -37,7 +38,7 @@ sequelize
   .then(() => {
     console.log("✅ MySQL Connected");
     // Sync models with database (use { force: false } in production)
-    return sequelize.sync({ alter: true });
+    return sequelize.sync(process.env.NODE_ENV === "production" ? {} : { alter: true });
   })
   .then(() => {
     console.log("✅ Database models synchronized");

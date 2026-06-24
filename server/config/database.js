@@ -44,6 +44,9 @@ if (process.env.AIVEN_SERVICE_URI) {
       port: process.env.DB_PORT || 3306,
       dialect: "mysql",
       logging: false,
+      dialectOptions: {
+        ssl: process.env.DB_SSL !== "false" ? { require: true, rejectUnauthorized: false } : undefined,
+      },
       pool: {
         max: 5,
         min: 0,

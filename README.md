@@ -4,19 +4,19 @@ A comprehensive e-auction system for farmers and traders to simulate the APMC (A
 
 ## 🚀 Key Features
 
-*   **Farmer Portal**: List arecanut lots, view bids, and track sales.
-*   **Trader Portal**: Browse auctions, place bids, and view purchase history.
-*   **Admin Dashboard**: Approve users, monitor auctions, view auction details, and view platform stats.
-*   **Real-time Updates**: Live bidding status and auction timers.
-*   **Automated Auction Closure**: Cron job automatically closes expired auctions.
+- **Farmer Portal**: List arecanut lots, view bids, and track sales.
+- **Trader Portal**: Browse auctions, place bids, and view purchase history.
+- **Admin Dashboard**: Approve users, monitor auctions, view auction details, and view platform stats.
+- **Real-time Updates**: Live bidding status and auction timers.
+- **Automated Auction Closure**: Cron job automatically closes expired auctions.
 
 ## 🛠️ Technology Stack
 
-*   **Frontend**: React (Vite), Tailwind CSS, React Router
-*   **Backend**: Node.js, Express.js
-*   **Database**: MySQL with Sequelize
-*   **Auth**: JWT (JSON Web Tokens) with bcrypt
-*   **Additional**: Node-cron for scheduled tasks, Express Rate Limiting
+- **Frontend**: React (Vite), Tailwind CSS, React Router
+- **Backend**: Node.js, Express.js
+- **Database**: MySQL with Sequelize
+- **Auth**: JWT (JSON Web Tokens) with bcrypt
+- **Additional**: Node-cron for scheduled tasks, Express Rate Limiting
 
 ## 📂 Project Structure
 
@@ -41,12 +41,22 @@ A comprehensive e-auction system for farmers and traders to simulate the APMC (A
 
 ## 🏁 Getting Started
 
-### Prerequisites
-*   Node.js (v16 or higher) installed
-*   MySQL installed locally or a managed MySQL instance
-*   Git installed
+### For AWS Hosting
+
+1. Open [docs/DEPLOY_FROM_GITHUB.md](docs/DEPLOY_FROM_GITHUB.md)
+2. Follow the Elastic Beanstalk backend steps
+3. Build the frontend and upload it to S3
+4. Put CloudFront in front of S3 if you want distribution
+5. Point `VITE_API_URL` at the backend URL
+
+### For Local Development
+
+- Node.js (v16 or higher) installed
+- MySQL installed locally or a managed MySQL instance
+- Git installed
 
 ### 1. Clone the Repository
+
 ```bash
 git clone <repository-url>
 cd "Arecanut auction"
@@ -68,6 +78,7 @@ NODE_ENV=development
 ```
 
 **For Aiven MySQL:**
+
 ```env
 AIVEN_SERVICE_URI=mysql://<username>:<password>@<host>:<port>/<db>?ssl-mode=REQUIRED
 ```
@@ -75,12 +86,14 @@ AIVEN_SERVICE_URI=mysql://<username>:<password>@<host>:<port>/<db>?ssl-mode=REQU
 ### 3. Install Dependencies
 
 **Backend:**
+
 ```bash
 cd server
 npm install
 ```
 
 **Frontend:**
+
 ```bash
 cd client
 npm install
@@ -89,14 +102,16 @@ npm install
 ### 4. Create Admin Account
 
 Run this script once to create the Super Admin account:
+
 ```bash
 cd server
 node create_admin.js
 ```
 
 **Default Admin Credentials:**
-*   **Email**: `admin@arecanut.com`
-*   **Password**: `adminpassword123`
+
+- **Email**: `admin@arecanut.com`
+- **Password**: `adminpassword123`
 
 ⚠️ **Important**: Change the admin password after first login in production!
 
@@ -105,18 +120,21 @@ node create_admin.js
 **Option A: Run Separately (Recommended for Development)**
 
 Terminal 1 - Backend:
+
 ```bash
 cd server
 npm run dev
 ```
 
 Terminal 2 - Frontend:
+
 ```bash
 cd client
 npm run dev
 ```
 
 **Option B: Run with Nodemon (Backend only)**
+
 ```bash
 cd server
 nodemon index.js
@@ -124,13 +142,14 @@ nodemon index.js
 
 ### 6. Access the Application
 
-*   **Frontend**: http://localhost:5173
-*   **Backend API**: http://localhost:5000
-*   **MySQL**: localhost:3306 (if local)
+- **Frontend**: http://localhost:5173
+- **Backend API**: http://localhost:5000
+- **MySQL**: localhost:3306 (if local)
 
 ## 📖 How to Use
 
 ### For Admin
+
 1. Login with admin credentials: `admin@arecanut.com` / `adminpassword123`
 2. **Approve/Reject Users**: Navigate to "User Approvals" tab
 3. **Monitor Auctions**: View all auctions with filtering options
@@ -140,10 +159,11 @@ nodemon index.js
 7. **Dashboard Stats**: Monitor platform metrics (users, auctions, revenue)
 
 ### For Farmers
+
 1. **Register**: Create account with role "Farmer" and farm location
 2. **Wait for Approval**: Admin must approve your account
 3. **Login**: Use approved credentials
-4. **Create Auction**: 
+4. **Create Auction**:
    - Fill in product details (variety, quantity, quality grade)
    - Set base price and auction duration
    - Upload product image (optional)
@@ -151,12 +171,13 @@ nodemon index.js
 6. **Track Sales**: View completed transactions
 
 ### For Traders
+
 1. **Register**: Create account with role "Trader" and APMC license
 2. **Wait for Approval**: Admin must approve your account
 3. **Login**: Use approved credentials
 4. **Browse Auctions**: View all active auctions with search/filter
 5. **View Auction Details**: Click on any auction to see full details
-6. **Place Bids**: 
+6. **Place Bids**:
    - Enter bid amount (must be higher than current highest bid)
    - Submit bid
    - Monitor bid status in real-time
@@ -164,30 +185,34 @@ nodemon index.js
 
 ## 🔒 Security Features
 
-*   JWT-based authentication with httpOnly cookies
-*   Password hashing with bcrypt (10 salt rounds)
-*   Protected API routes with authentication middleware
-*   Role-based access control (Admin, Farmer, Trader)
-*   Request validation with Joi schemas
-*   Rate limiting on API endpoints (disabled in development)
+- JWT-based authentication with httpOnly cookies
+- Password hashing with bcrypt (10 salt rounds)
+- Protected API routes with authentication middleware
+- Role-based access control (Admin, Farmer, Trader)
+- Request validation with Joi schemas
+- Rate limiting on API endpoints (disabled in development)
 
 ## ⚙️ API Endpoints
 
 ### Authentication
+
 - `POST /api/auth/register` - Register new user
 - `POST /api/auth/login` - Login user
 
 ### Farmer Routes
+
 - `POST /api/farmer/create-auction` - Create new auction
 - `GET /api/farmer/my-auctions` - Get farmer's auctions
 
 ### Trader Routes
+
 - `GET /api/trader/auctions` - Browse all active auctions
 - `GET /api/trader/auctions/:id` - Get auction details
 - `POST /api/trader/bid` - Place a bid
 - `GET /api/trader/my-bids` - Get trader's bid history
 
 ### Admin Routes
+
 - `GET /api/admin/pending-users` - Get pending approvals
 - `PUT /api/admin/approve-user/:id` - Approve user
 - `DELETE /api/admin/reject-user/:id` - Reject user
@@ -200,6 +225,7 @@ nodemon index.js
 ## 🐛 Troubleshooting
 
 ### MySQL Connection Issues
+
 ```bash
 # Check if MySQL is running (Windows)
 net start MySQL80
@@ -209,6 +235,7 @@ sudo systemctl status mysql
 ```
 
 ### Port Already in Use
+
 ```bash
 # Kill process on port 5000 (Windows PowerShell)
 Get-Process -Id (Get-NetTCPConnection -LocalPort 5000).OwningProcess | Stop-Process
@@ -218,6 +245,7 @@ lsof -ti:5000 | xargs kill -9
 ```
 
 ### Module Not Found Errors
+
 ```bash
 # Delete node_modules and reinstall
 rm -rf node_modules package-lock.json
@@ -225,17 +253,18 @@ npm install
 ```
 
 ### Authentication Issues
+
 - Clear browser localStorage
 - Check if JWT_SECRET is set in .env
 - Verify token is being sent in Authorization header
 
 ## 📝 Development Notes
 
-*   Auctions are automatically closed by a cron job that runs every minute
-*   Closed auctions with bids create transactions automatically
-*   Users must be approved by admin before accessing the platform
-*   All monetary values are in Indian Rupees (₹)
-*   Timestamps are stored in UTC and converted to local time in frontend
+- Auctions are automatically closed by a cron job that runs every minute
+- Closed auctions with bids create transactions automatically
+- Users must be approved by admin before accessing the platform
+- All monetary values are in Indian Rupees (₹)
+- Timestamps are stored in UTC and converted to local time in frontend
 
 ## 🔄 Auction Lifecycle
 
@@ -248,11 +277,16 @@ npm install
 ## 📚 Additional Documentation
 
 For more detailed information, check the `docs/` folder:
+
 - `PROJECT_OVERVIEW.md` - Complete project description
+- `DEPLOY_FROM_GITHUB.md` - Fast GitHub-first AWS deployment guide
+- `REPO_MAP.md` - Quick file and folder map
 - `API_DOCUMENTATION.md` - Detailed API documentation
 - `USER_GUIDE.md` - User manual
-- `INSTALLATION.md` - Installation guide
+- `INSTALLATION.md` - Local installation guide only
 - `DESIGN_ANALYSIS.md` - System design
+
+For the 3-hour AWS demo path, start with `docs/DEPLOY_FROM_GITHUB.md`.
 
 ## 🤝 Contributing
 
