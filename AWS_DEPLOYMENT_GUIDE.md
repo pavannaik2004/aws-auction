@@ -285,9 +285,11 @@ Then rebuild and redeploy the frontend.
 ## Step 6: Monitoring and budgets
 
 **Recommended (free):**
+
 - Create an **AWS Budget** with an email alert so you know immediately if costs exceed expected limits. Go to **Billing > Budgets > Create budget**, set a monthly limit (e.g., $5 or $10), and add an email alert. This takes 2 minutes and prevents surprises.
 
 **Optional (adds complexity, not needed for a demo):**
+
 - **CloudWatch Logs**: enable EB log streaming in the environment configuration to see API request logs.
 - **CloudWatch Metrics & Alarms**: set up CPU, 5xx error, or latency alarms with SNS email notifications. Only if you want to showcase monitoring.
 
@@ -298,6 +300,7 @@ Then rebuild and redeploy the frontend.
 **When would you use EventBridge + Lambda?** Only if you scale EB to multiple instances (which you won't in Free Tier) and need to ensure the cron job runs only once across all instances. For a single-instance demo, the built-in cron is perfectly fine.
 
 **If you want to showcase this anyway:**
+
 - Create an **EventBridge** rule that runs on a schedule.
 - Trigger a **Lambda** function that calls a protected API endpoint (or directly runs a DB procedure) to close auctions.
 - Disable the `node-cron` code in the API to avoid duplicate runs.
@@ -363,11 +366,13 @@ Backend buildspec can zip the `server/` folder and deploy to EB. CodeBuild uses 
 ## Cost control and cleanup
 
 **Before you leave this deployed, verify you're still in Free Tier:**
+
 - Go to **Billing > Free Tier** in the AWS console.
 - Confirm each service (RDS, EB, S3, CloudFront) shows usage within the free allowance.
 - If a service shows you've exceeded free limits, delete that resource immediately.
 
 **When done with the demo:**
+
 - Stop or delete the EB environment (go to **Elastic Beanstalk > Environments > arecanut-api-prod > Actions > Delete**)
 - Delete the RDS database (go to **RDS > Databases > arecanut-mysql-prod > Actions > Delete**, uncheck "Create final backup")
 - Delete the CloudFront distribution (go to **CloudFront > Distributions**, select your distribution, **Actions > Disable and delete**)
