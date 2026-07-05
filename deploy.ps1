@@ -1,259 +1,389 @@
-﻿# Arecanut Auction - Automated AWS Deployment Script (PowerShell)
-# This script automates the entire deployment process to AWS
-# Prerequisites: AWS CLI installed and configured
-
+# Arecanut Auction - Single-Script AWS Deployment (PowerShell, aws-CLI only)
 # ============================================================================
-# CONFIGURATION - EDIT THESE BEFORE RUNNING
+# Creates EVERYTHING in one run using ONLY the aws CLI (no eb CLI, no pip):
+#   1. RDS MySQL database        (+ security group)
+#   2. EC2 instance running the Node API   (code delivered via S3 pre-signed URL)
+#   3. S3 bucket (React frontend, static website)
+#   4. CloudFront distribution   (HTTPS CDN;  /api/* -> EC2,  everything else -> S3)
+#
+# Prerequisites: AWS CLI installed & configured (aws configure), Node.js + npm.
+# Tear everything down afterwards with: .\cleanup.ps1
 # ============================================================================
 
-$AWS_REGION = "ap-south-1"
-$EB_APP_NAME = "arecanut-auction"
-$EB_ENV_NAME = "arecanut-api-prod"
-$S3_BUCKET_NAME = "arecanut-frontend-prod"
-$CLOUDFRONT_DIST_ID = ""  # Leave empty if not using CloudFront yet
+$ErrorActionPreference = "Stop"
 
-# Database Configuration
-$DB_HOST = ""  # e.g., mydb.abc123.ap-south-1.rds.amazonaws.com
-$DB_PORT = "3306"
-$DB_NAME = "arecanut_auction"
-$DB_USER = ""
-$DB_PASSWORD = ""
+# ---------------------------------------------------------------------------
+# CONFIGURATION
+# ---------------------------------------------------------------------------
+$AWS_REGION           = "ap-south-1"
 
-# JWT Secret (generate a strong one)
-$JWT_SECRET = ""
+# RDS
+$RDS_DB_IDENTIFIER    = "arecanut-mysql-prod"    # MUST match cleanup.ps1
+$RDS_SG_NAME          = "arecanut-rds-sg"
+$RDS_INSTANCE_CLASS   = "db.t3.micro"
+$RDS_STORAGE_GB       = 20
+$DB_NAME              = "arecanut_auction"
+$DB_USER              = "arecanutadmin"
+$DB_PASSWORD          = ""                        # auto-generated if empty
+$DB_PORT              = "3306"
 
-# Cloudinary Configuration (Get these from https://cloudinary.com/console)
+# EC2 (backend API)
+$EC2_SG_NAME          = "arecanut-api-sg"
+$EC2_INSTANCE_TYPE    = "t3.micro"
+$EC2_TAG_NAME         = "arecanut-api"
+$API_PORT             = 5000
+
+# Secrets / third-party
+$JWT_SECRET           = ""                        # auto-generated if empty
 $CLOUDINARY_CLOUD_NAME = "drv6dcmld"
-$CLOUDINARY_API_KEY = "897511882144846"
-$CLOUDINARY_API_SECRET = "oGHbt3uNzjanrvagDfsj_whH5rc"
+$CLOUDINARY_API_KEY    = "897511882144846"
+$CLOUDINARY_API_SECRET = "oGHbt3uNzjanrvagDfsj_whH5rc"   # NOTE: rotate these; they are committed to git
 
-# Frontend API URL (your EB environment URL)
-$FRONTEND_API_URL = ""
+# ---------------------------------------------------------------------------
+# HELPERS
+# ---------------------------------------------------------------------------
+function Write-Header { param([string]$m) Write-Host "`n========================================" -ForegroundColor Green; Write-Host $m -ForegroundColor Green; Write-Host "========================================`n" -ForegroundColor Green }
+function Write-Step   { param([string]$m) Write-Host "`n> $m" -ForegroundColor Yellow }
+function Write-Ok     { param([string]$m) Write-Host "  [ok] $m" -ForegroundColor Green }
+function Die          { param([string]$m) Write-Host "`n[ERROR] $m" -ForegroundColor Red; exit 1 }
 
-# CORS Origin (CloudFront or S3 domain)
-$CORS_ORIGIN = ""
-
-# ============================================================================
-# HELPER FUNCTIONS
-# ============================================================================
-
-function Write-Header {
-  param([string]$Message)
-  Write-Host "`n========================================" -ForegroundColor Green
-  Write-Host $Message -ForegroundColor Green
-  Write-Host "========================================`n" -ForegroundColor Green
+function Invoke-AwsJson {
+  # Runs an aws CLI call and returns parsed JSON (or $null). Args passed as array.
+  param([string[]]$AwsArgs)
+  $out = & aws @AwsArgs 2>$null
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { return $null }
+  return ($out | ConvertFrom-Json)
 }
 
-function Write-Step {
-  param([string]$Message)
-  Write-Host "`n▶ $Message" -ForegroundColor Yellow
+function New-RandomAlnum {
+  param([int]$Length = 20)
+  $bytes = New-Object byte[] ($Length * 2)
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  $s = [System.Convert]::ToBase64String($bytes) -replace '[^a-zA-Z0-9]', ''
+  return $s.Substring(0, $Length)
 }
 
-function Write-Success {
-  param([string]$Message)
-  Write-Host "✓ $Message" -ForegroundColor Green
-}
-
-function Write-Error {
-  param([string]$Message)
-  Write-Host "`n✗ Error: $Message" -ForegroundColor Red
-  exit 1
-}
-
+# ---------------------------------------------------------------------------
+# PREREQUISITES
+# ---------------------------------------------------------------------------
 function Check-Prerequisites {
   Write-Step "Checking prerequisites..."
+  if (-not (Get-Command aws  -ErrorAction SilentlyContinue)) { Die "AWS CLI not found. Install it and run 'aws configure'." }
+  if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Die "Node.js not found. Install Node 18+." }
+  $id = Invoke-AwsJson @("sts","get-caller-identity","--region",$AWS_REGION)
+  if (-not $id) { Die "AWS credentials not configured. Run 'aws configure'." }
+  $script:ACCOUNT_ID = $id.Account
+  Write-Ok "AWS account $script:ACCOUNT_ID, region $AWS_REGION"
 
-  # Check AWS CLI
-  $awsCli = Get-Command aws -ErrorAction SilentlyContinue
-  if (-not $awsCli) {
-    Write-Error "AWS CLI not found. Install it with: pip install awscli"
-  }
-  Write-Success "AWS CLI is installed"
-
-  # Check AWS credentials
-  try {
-    $null = aws sts get-caller-identity --region $AWS_REGION
-  } catch {
-    Write-Error "AWS credentials not configured. Run: aws configure"
-  }
-  Write-Success "AWS credentials are configured"
-
-  # Check configuration
-  if ([string]::IsNullOrEmpty($DB_HOST) -or [string]::IsNullOrEmpty($DB_USER) -or [string]::IsNullOrEmpty($JWT_SECRET)) {
-    Write-Error "Please fill in the configuration variables at the top of this script"
-  }
-  Write-Success "Configuration variables are set"
+  # Bucket names must be globally unique -> suffix with account id
+  $script:FRONTEND_BUCKET = "arecanut-frontend-$script:ACCOUNT_ID"
+  $script:CODE_BUCKET     = "arecanut-deploy-$script:ACCOUNT_ID"
 }
 
+# ---------------------------------------------------------------------------
+# STEP 1: RDS MYSQL
+# ---------------------------------------------------------------------------
+function Provision-Database {
+  Write-Header "STEP 1/4: RDS MYSQL DATABASE"
+
+  $existing = Invoke-AwsJson @("rds","describe-db-instances","--db-instance-identifier",$RDS_DB_IDENTIFIER,"--region",$AWS_REGION)
+  if ($existing) {
+    $script:DB_HOST = $existing.DBInstances[0].Endpoint.Address
+    Write-Ok "RDS already exists -> $script:DB_HOST"
+    return
+  }
+
+  Write-Step "Creating RDS security group '$RDS_SG_NAME'..."
+  $sg = Invoke-AwsJson @("ec2","describe-security-groups","--filters","Name=group-name,Values=$RDS_SG_NAME","--region",$AWS_REGION)
+  if ($sg -and $sg.SecurityGroups.Count -gt 0) {
+    $rdsSgId = $sg.SecurityGroups[0].GroupId
+    Write-Ok "Reusing security group $rdsSgId"
+  } else {
+    $rdsSgId = (& aws ec2 create-security-group --group-name $RDS_SG_NAME --description "Arecanut RDS MySQL" --vpc-id $script:VPC_ID --query "GroupId" --output text --region $AWS_REGION)
+    # Demo simplicity: allow MySQL from anywhere. Lock this down for production.
+    & aws ec2 authorize-security-group-ingress --group-id $rdsSgId --protocol tcp --port 3306 --cidr 0.0.0.0/0 --region $AWS_REGION | Out-Null
+    Write-Ok "Created security group $rdsSgId (port 3306 open)"
+  }
+  $script:RDS_SG_ID = $rdsSgId
+
+  Write-Step "Creating RDS MySQL instance (this takes ~10 minutes)..."
+  & aws rds create-db-instance `
+    --db-instance-identifier $RDS_DB_IDENTIFIER `
+    --db-instance-class $RDS_INSTANCE_CLASS `
+    --engine mysql `
+    --master-username $DB_USER `
+    --master-user-password $DB_PASSWORD `
+    --allocated-storage $RDS_STORAGE_GB `
+    --db-name $DB_NAME `
+    --vpc-security-group-ids $rdsSgId `
+    --publicly-accessible `
+    --backup-retention-period 0 `
+    --no-multi-az `
+    --region $AWS_REGION | Out-Null
+  if ($LASTEXITCODE -ne 0) { Die "RDS creation failed (check IAM permissions for rds:CreateDBInstance)." }
+
+  Write-Step "Waiting for RDS to become available..."
+  & aws rds wait db-instance-available --db-instance-identifier $RDS_DB_IDENTIFIER --region $AWS_REGION
+  $d = Invoke-AwsJson @("rds","describe-db-instances","--db-instance-identifier",$RDS_DB_IDENTIFIER,"--region",$AWS_REGION)
+  $script:DB_HOST = $d.DBInstances[0].Endpoint.Address
+  Write-Ok "RDS available -> $script:DB_HOST"
+}
+
+# ---------------------------------------------------------------------------
+# STEP 2: EC2 BACKEND API
+# ---------------------------------------------------------------------------
 function Deploy-Backend {
-  Write-Header "STEP 1: DEPLOYING BACKEND TO ELASTIC BEANSTALK"
+  Write-Header "STEP 2/4: EC2 BACKEND API"
 
-  Set-Location server
+  # --- Bundle server code and upload to a private S3 code bucket ---
+  Write-Step "Bundling server code..."
+  $zipPath = Join-Path $env:TEMP "arecanut-server.zip"
+  if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+  # Zip the CONTENTS of server/ (exclude node_modules; EC2 runs npm install)
+  $items = Get-ChildItem -Path "server" -Exclude "node_modules"
+  Compress-Archive -Path $items.FullName -DestinationPath $zipPath -Force
+  Write-Ok "Created $zipPath"
 
-  Write-Step "Installing backend dependencies..."
-  npm install --production
-  Write-Success "Backend dependencies installed"
+  Write-Step "Uploading code bundle to S3 ($script:CODE_BUCKET)..."
+  $exists = & aws s3 ls "s3://$script:CODE_BUCKET" --region $AWS_REGION 2>$null
+  if (-not $exists) {
+    if ($AWS_REGION -eq "us-east-1") {
+      & aws s3api create-bucket --bucket $script:CODE_BUCKET --region $AWS_REGION | Out-Null
+    } else {
+      & aws s3api create-bucket --bucket $script:CODE_BUCKET --region $AWS_REGION --create-bucket-configuration "LocationConstraint=$AWS_REGION" | Out-Null
+    }
+  }
+  & aws s3 cp $zipPath "s3://$script:CODE_BUCKET/server.zip" --region $AWS_REGION | Out-Null
+  $presigned = & aws s3 presign "s3://$script:CODE_BUCKET/server.zip" --expires-in 3600 --region $AWS_REGION
+  Write-Ok "Uploaded; generated pre-signed download URL"
 
-  Write-Step "Initializing EB application..."
-  eb init -p "Node.js 18 running on 64bit Ubuntu" $EB_APP_NAME --region $AWS_REGION -f
+  # --- Security group for the API instance (SSH + API port) ---
+  Write-Step "Creating API security group '$EC2_SG_NAME'..."
+  $sg = Invoke-AwsJson @("ec2","describe-security-groups","--filters","Name=group-name,Values=$EC2_SG_NAME","--region",$AWS_REGION)
+  if ($sg -and $sg.SecurityGroups.Count -gt 0) {
+    $apiSgId = $sg.SecurityGroups[0].GroupId
+    Write-Ok "Reusing security group $apiSgId"
+  } else {
+    $apiSgId = (& aws ec2 create-security-group --group-name $EC2_SG_NAME --description "Arecanut API" --vpc-id $script:VPC_ID --query "GroupId" --output text --region $AWS_REGION)
+    & aws ec2 authorize-security-group-ingress --group-id $apiSgId --protocol tcp --port 22        --cidr 0.0.0.0/0 --region $AWS_REGION | Out-Null
+    & aws ec2 authorize-security-group-ingress --group-id $apiSgId --protocol tcp --port $API_PORT --cidr 0.0.0.0/0 --region $AWS_REGION | Out-Null
+    Write-Ok "Created security group $apiSgId (ports 22 + $API_PORT open)"
+  }
+  $script:API_SG_ID = $apiSgId
 
-  Write-Step "Creating EB environment (this may take 5-10 minutes)..."
-  eb create $EB_ENV_NAME `
-    --instance-type t3.micro `
-    --scale 1 `
-    --envvars "DB_HOST=$DB_HOST,DB_PORT=$DB_PORT,DB_NAME=$DB_NAME,DB_USER=$DB_USER,DB_PASSWORD=$DB_PASSWORD,JWT_SECRET=$JWT_SECRET,CLOUDINARY_CLOUD_NAME=$CLOUDINARY_CLOUD_NAME,CLOUDINARY_API_KEY=$CLOUDINARY_API_KEY,CLOUDINARY_API_SECRET=$CLOUDINARY_API_SECRET,CORS_ORIGIN=$CORS_ORIGIN,NODE_ENV=production"
+  # --- Resolve latest Amazon Linux 2023 AMI ---
+  Write-Step "Resolving latest Amazon Linux 2023 AMI..."
+  $amiId = (& aws ec2 describe-images --owners amazon `
+    --filters "Name=name,Values=al2023-ami-2023.*-x86_64" "Name=state,Values=available" `
+    --query "sort_by(Images,&CreationDate)[-1].ImageId" --output text --region $AWS_REGION)
+  if ([string]::IsNullOrWhiteSpace($amiId) -or $amiId -eq "None") { Die "Could not resolve an AL2023 AMI." }
+  Write-Ok "AMI $amiId"
 
-  Write-Success "Backend deployed to EB"
+  # --- Build user-data (installs Node, downloads code, writes .env, starts API, seeds admin) ---
+  $userData = @"
+#!/bin/bash
+set -xe
+dnf install -y nodejs unzip
+mkdir -p /opt/app && cd /opt/app
+curl -sSL "$presigned" -o /opt/app/server.zip
+unzip -o /opt/app/server.zip -d /opt/app
+cd /opt/app
+npm install --production
+cat > /opt/app/.env <<'ENVEOF'
+NODE_ENV=production
+PORT=$API_PORT
+DB_HOST=$($script:DB_HOST)
+DB_PORT=$DB_PORT
+DB_NAME=$DB_NAME
+DB_USER=$DB_USER
+DB_PASSWORD=$DB_PASSWORD
+JWT_SECRET=$JWT_SECRET
+CLOUDINARY_CLOUD_NAME=$CLOUDINARY_CLOUD_NAME
+CLOUDINARY_API_KEY=$CLOUDINARY_API_KEY
+CLOUDINARY_API_SECRET=$CLOUDINARY_API_SECRET
+CORS_ORIGIN=
+ENVEOF
+node /opt/app/create_admin.js || true
+npm install -g pm2
+pm2 start /opt/app/index.js --name arecanut-api
+pm2 save
+"@
+  $udPath = Join-Path $env:TEMP "arecanut-userdata.sh"
+  # write LF line endings for bash
+  [System.IO.File]::WriteAllText($udPath, ($userData -replace "`r`n","`n"))
 
-  Set-Location ..
+  Write-Step "Launching EC2 instance..."
+  $instanceId = (& aws ec2 run-instances `
+    --image-id $amiId `
+    --instance-type $EC2_INSTANCE_TYPE `
+    --security-group-ids $apiSgId `
+    --user-data "file://$udPath" `
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$EC2_TAG_NAME}]" `
+    --query "Instances[0].InstanceId" --output text --region $AWS_REGION)
+  if ([string]::IsNullOrWhiteSpace($instanceId)) { Die "EC2 launch failed (check IAM permissions for ec2:RunInstances)." }
+  $script:EC2_INSTANCE_ID = $instanceId
+  Write-Ok "Launched $instanceId"
+
+  Write-Step "Waiting for instance to start..."
+  & aws ec2 wait instance-running --instance-ids $instanceId --region $AWS_REGION
+  $desc = Invoke-AwsJson @("ec2","describe-instances","--instance-ids",$instanceId,"--region",$AWS_REGION)
+  $script:EC2_PUBLIC_DNS = $desc.Reservations[0].Instances[0].PublicDnsName
+  $script:EC2_PUBLIC_IP  = $desc.Reservations[0].Instances[0].PublicIpAddress
+  Write-Ok "EC2 running -> $script:EC2_PUBLIC_DNS ($script:EC2_PUBLIC_IP)"
+  Write-Host "  (the API needs ~2-3 min more to finish npm install & start)" -ForegroundColor DarkGray
 }
 
-function Seed-Admin {
-  Write-Header "STEP 2: SEEDING ADMIN USER"
-
-  Write-Step "Creating admin user..."
-  Set-Location server
-
-  # SSH into EB and run create_admin.js
-  eb ssh -c "cd /var/app/current && node create_admin.js"
-
-  Write-Success "Admin user created (email: admin@arecanut.com, password: adminpassword123)"
-  Write-Step "Remember to change the admin password after first login!"
-
-  Set-Location ..
-}
-
+# ---------------------------------------------------------------------------
+# STEP 3: S3 FRONTEND
+# ---------------------------------------------------------------------------
 function Deploy-Frontend {
-  Write-Header "STEP 3: BUILDING AND DEPLOYING FRONTEND"
+  param([string]$ApiUrl)
+  Write-Header "STEP 3/4: S3 FRONTEND"
 
-  Set-Location client
+  Write-Step "Building React app (VITE_API_URL=$ApiUrl)..."
+  Push-Location client
+  "VITE_API_URL=$ApiUrl" | Out-File -FilePath ".env.production" -Encoding ascii
+  & npm install
+  & npm run build
+  if ($LASTEXITCODE -ne 0) { Pop-Location; Die "Frontend build failed." }
+  Pop-Location
+  Write-Ok "Frontend built"
 
-  Write-Step "Installing frontend dependencies..."
-  npm install
-  Write-Success "Frontend dependencies installed"
-
-  Write-Step "Building frontend..."
-  npm run build
-  Write-Success "Frontend built successfully"
-
-  Write-Step "Uploading to S3 bucket: $S3_BUCKET_NAME..."
-
-  # Create bucket if it doesn't exist
-  $bucketExists = aws s3 ls "s3://$S3_BUCKET_NAME" --region $AWS_REGION 2>$null
-  if (-not $bucketExists) {
-    Write-Step "Creating S3 bucket..."
-    aws s3 mb "s3://$S3_BUCKET_NAME" --region $AWS_REGION
-    Write-Success "S3 bucket created"
-
-    # Block public access
-    aws s3api put-public-access-block `
-      --bucket $S3_BUCKET_NAME `
-      --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true" `
-      --region $AWS_REGION
-    Write-Success "S3 bucket public access blocked"
+  Write-Step "Creating S3 website bucket ($script:FRONTEND_BUCKET)..."
+  $exists = & aws s3 ls "s3://$script:FRONTEND_BUCKET" --region $AWS_REGION 2>$null
+  if (-not $exists) {
+    if ($AWS_REGION -eq "us-east-1") {
+      & aws s3api create-bucket --bucket $script:FRONTEND_BUCKET --region $AWS_REGION | Out-Null
+    } else {
+      & aws s3api create-bucket --bucket $script:FRONTEND_BUCKET --region $AWS_REGION --create-bucket-configuration "LocationConstraint=$AWS_REGION" | Out-Null
+    }
+    # Public static website (simple; no OAC) for a demo
+    & aws s3api put-public-access-block --bucket $script:FRONTEND_BUCKET --public-access-block-configuration "BlockPublicAcls=false,IgnorePublicAcls=false,BlockPublicPolicy=false,RestrictPublicBuckets=false" --region $AWS_REGION | Out-Null
+    $policy = '{"Version":"2012-10-17","Statement":[{"Sid":"PublicRead","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::' + $script:FRONTEND_BUCKET + '/*"}]}'
+    $polPath = Join-Path $env:TEMP "arecanut-bucket-policy.json"
+    [System.IO.File]::WriteAllText($polPath, $policy)
+    & aws s3api put-bucket-policy --bucket $script:FRONTEND_BUCKET --policy "file://$polPath" --region $AWS_REGION | Out-Null
+    & aws s3 website "s3://$script:FRONTEND_BUCKET" --index-document index.html --error-document index.html --region $AWS_REGION | Out-Null
+    Write-Ok "Bucket created & configured as static website"
   }
 
-  # Sync frontend build to S3
-  aws s3 sync dist "s3://$S3_BUCKET_NAME" --delete --region $AWS_REGION
-  Write-Success "Frontend uploaded to S3"
-
-  # Invalidate CloudFront if distribution ID is provided
-  if (-not [string]::IsNullOrEmpty($CLOUDFRONT_DIST_ID)) {
-    Write-Step "Invalidating CloudFront cache..."
-    aws cloudfront create-invalidation --distribution-id $CLOUDFRONT_DIST_ID --paths "/*" --region $AWS_REGION
-    Write-Success "CloudFront cache invalidated"
-  } else {
-    Write-Step "CloudFront distribution ID not set. Skipping cache invalidation."
-  }
-
-  Set-Location ..
+  Write-Step "Uploading build to S3..."
+  & aws s3 sync client/dist "s3://$script:FRONTEND_BUCKET" --delete --region $AWS_REGION | Out-Null
+  $script:S3_WEBSITE_DOMAIN = "$script:FRONTEND_BUCKET.s3-website.$AWS_REGION.amazonaws.com"
+  Write-Ok "Uploaded -> http://$script:S3_WEBSITE_DOMAIN"
 }
 
-function Print-ValidationSteps {
-  Write-Header "DEPLOYMENT COMPLETE! VALIDATION STEPS"
+# ---------------------------------------------------------------------------
+# STEP 4: CLOUDFRONT (S3 default + EC2 for /api/*)
+# ---------------------------------------------------------------------------
+function Deploy-CloudFront {
+  Write-Header "STEP 4/4: CLOUDFRONT CDN"
 
-  Write-Host "Please verify the following:" -ForegroundColor Yellow
-  Write-Host ""
-
-  Write-Host "1. Backend" -ForegroundColor Green
-  Write-Host "   - Open your EB environment URL in browser"
-  Write-Host "   - You should see: 'Arecanut Auction API is running...'"
-  Write-Host ""
-
-  Write-Host "2. Database" -ForegroundColor Green
-  Write-Host "   - Admin user created: admin@arecanut.com / adminpassword123"
-  Write-Host "   - Change password after first login"
-  Write-Host ""
-
-  Write-Host "3. Frontend" -ForegroundColor Green
-  if (-not [string]::IsNullOrEmpty($CLOUDFRONT_DIST_ID)) {
-    Write-Host "   - Frontend files uploaded to S3: s3://$S3_BUCKET_NAME"
-    Write-Host "   - CloudFront distribution configured"
-  } else {
-    Write-Host "   - Frontend files uploaded to S3: s3://$S3_BUCKET_NAME"
-    Write-Host "   - TODO: Create a CloudFront distribution"
-  }
-  Write-Host ""
-
-  Write-Host "Next steps:" -ForegroundColor Yellow
-  Write-Host "   - Log in with: admin@arecanut.com / adminpassword123"
-  Write-Host "   - Test the auction flow"
-  Write-Host "   - View logs: eb logs"
-  Write-Host "   - SSH into instance: eb ssh"
-}
-
-# ============================================================================
-# MAIN EXECUTION
-# ============================================================================
-
-Write-Header "ARECANUT AUCTION - AUTOMATED AWS DEPLOYMENT"
-
-# Interactive setup if variables are empty
-if ([string]::IsNullOrEmpty($DB_HOST)) {
-  Write-Host "Some configuration variables are empty. Please provide them:" -ForegroundColor Yellow
-  Write-Host ""
-
-  $DB_HOST = Read-Host "Enter RDS Database Host (e.g., mydb.abc123.us-east-1.rds.amazonaws.com)"
-  $DB_USER = Read-Host "Enter Database User"
-  $DB_PASSWORD = Read-Host "Enter Database Password" -AsSecureString
-  $DB_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToCoTaskMemUnicode($DB_PASSWORD))
-
-  $JWT_SECRET = Read-Host "Enter JWT Secret (or press Enter to generate one)"
-  if ([string]::IsNullOrEmpty($JWT_SECRET)) {
-    $jwtBytes = New-Object byte[] 24
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($jwtBytes)
-    $JWT_SECRET = [System.Convert]::ToBase64String($jwtBytes)
-  }
-
-  $CLOUDINARY_CLOUD_NAME = Read-Host "Enter Cloudinary Cloud Name (optional)"
-  $CLOUDINARY_API_KEY = Read-Host "Enter Cloudinary API Key (optional)"
-  $CLOUDINARY_API_SECRET = Read-Host "Enter Cloudinary API Secret (optional)"
-
-  $CORS_ORIGIN = Read-Host "Enter CORS Origin (or leave empty for now)"
-  if ([string]::IsNullOrEmpty($CORS_ORIGIN)) {
-    $CORS_ORIGIN = "*"
+  $caller = "arecanut-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  $cfg = @"
+{
+  "CallerReference": "$caller",
+  "Comment": "Arecanut Auction",
+  "Enabled": true,
+  "DefaultRootObject": "index.html",
+  "Origins": {
+    "Quantity": 2,
+    "Items": [
+      {
+        "Id": "s3-frontend",
+        "DomainName": "$script:S3_WEBSITE_DOMAIN",
+        "CustomOriginConfig": { "HTTPPort": 80, "HTTPSPort": 443, "OriginProtocolPolicy": "http-only", "OriginSslProtocols": { "Quantity": 1, "Items": ["TLSv1.2"] } }
+      },
+      {
+        "Id": "ec2-api",
+        "DomainName": "$script:EC2_PUBLIC_DNS",
+        "CustomOriginConfig": { "HTTPPort": $API_PORT, "HTTPSPort": 443, "OriginProtocolPolicy": "http-only", "OriginSslProtocols": { "Quantity": 1, "Items": ["TLSv1.2"] } }
+      }
+    ]
+  },
+  "DefaultCacheBehavior": {
+    "TargetOriginId": "s3-frontend",
+    "ViewerProtocolPolicy": "redirect-to-https",
+    "AllowedMethods": { "Quantity": 2, "Items": ["GET","HEAD"], "CachedMethods": { "Quantity": 2, "Items": ["GET","HEAD"] } },
+    "Compress": true,
+    "ForwardedValues": { "QueryString": false, "Cookies": { "Forward": "none" }, "Headers": { "Quantity": 0 } },
+    "MinTTL": 0, "DefaultTTL": 3600, "MaxTTL": 86400
+  },
+  "CacheBehaviors": {
+    "Quantity": 1,
+    "Items": [
+      {
+        "PathPattern": "/api/*",
+        "TargetOriginId": "ec2-api",
+        "ViewerProtocolPolicy": "https-only",
+        "AllowedMethods": { "Quantity": 7, "Items": ["GET","HEAD","OPTIONS","PUT","POST","PATCH","DELETE"], "CachedMethods": { "Quantity": 2, "Items": ["GET","HEAD"] } },
+        "Compress": true,
+        "ForwardedValues": { "QueryString": true, "Cookies": { "Forward": "all" }, "Headers": { "Quantity": 4, "Items": ["Authorization","Content-Type","Accept","Origin"] } },
+        "MinTTL": 0, "DefaultTTL": 0, "MaxTTL": 0
+      }
+    ]
+  },
+  "CustomErrorResponses": {
+    "Quantity": 2,
+    "Items": [
+      { "ErrorCode": 403, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0 },
+      { "ErrorCode": 404, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0 }
+    ]
   }
 }
+"@
+  $cfgPath = Join-Path $env:TEMP "arecanut-cf.json"
+  [System.IO.File]::WriteAllText($cfgPath, $cfg)
+
+  Write-Step "Creating CloudFront distribution..."
+  $dist = Invoke-AwsJson @("cloudfront","create-distribution","--distribution-config","file://$cfgPath","--region",$AWS_REGION)
+  if (-not $dist) { Die "CloudFront creation failed (check IAM permissions for cloudfront:CreateDistribution)." }
+  $script:CF_DIST_ID = $dist.Distribution.Id
+  $script:CF_DOMAIN  = $dist.Distribution.DomainName
+  Write-Ok "CloudFront created -> https://$script:CF_DOMAIN (id $script:CF_DIST_ID)"
+  Write-Host "  (CloudFront takes ~15 min to fully deploy worldwide)" -ForegroundColor DarkGray
+}
+
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+Write-Header "ARECANUT AUCTION - SINGLE-SCRIPT AWS DEPLOYMENT"
 
 Check-Prerequisites
 
-Write-Host "Configuration:" -ForegroundColor Cyan
-Write-Host "  AWS Region: $AWS_REGION"
-Write-Host "  EB App: $EB_APP_NAME"
-Write-Host "  EB Environment: $EB_ENV_NAME"
-Write-Host "  S3 Bucket: $S3_BUCKET_NAME"
-Write-Host "  Database: $DB_NAME"
-Write-Host ""
+# Default VPC
+$script:VPC_ID = (& aws ec2 describe-vpcs --filters "Name=isDefault,Values=true" --query "Vpcs[0].VpcId" --output text --region $AWS_REGION)
+if ([string]::IsNullOrWhiteSpace($script:VPC_ID) -or $script:VPC_ID -eq "None") { Die "No default VPC found in $AWS_REGION." }
+Write-Ok "Default VPC $script:VPC_ID"
 
-$confirm = Read-Host "Proceed with deployment? (yes/no)"
-if ($confirm -ne "yes") {
-  Write-Error "Deployment cancelled"
-}
+# Generate secrets if not provided
+if ([string]::IsNullOrEmpty($DB_PASSWORD)) { $DB_PASSWORD = New-RandomAlnum 20 }
+if ([string]::IsNullOrEmpty($JWT_SECRET))  { $JWT_SECRET  = New-RandomAlnum 32 }
 
+Write-Host "`nPlan:" -ForegroundColor Cyan
+Write-Host "  Region        : $AWS_REGION"
+Write-Host "  RDS           : $RDS_DB_IDENTIFIER ($RDS_INSTANCE_CLASS, MySQL)"
+Write-Host "  EC2 API       : $EC2_INSTANCE_TYPE (Amazon Linux 2023)"
+Write-Host "  S3 frontend   : arecanut-frontend-<account>"
+Write-Host "  CloudFront    : S3 default + EC2 for /api/*"
+Write-Host "  Est. time     : ~25-30 min (RDS + CloudFront waits)`n"
+$confirm = Read-Host "This creates BILLABLE AWS resources. Proceed? (yes/no)"
+if ($confirm -ne "yes") { Die "Deployment cancelled." }
+
+Provision-Database
 Deploy-Backend
-Seed-Admin
-Deploy-Frontend
-Print-ValidationSteps
+Deploy-CloudFront
+# Build the frontend pointing at the CloudFront URL (same-origin /api routing)
+Deploy-Frontend -ApiUrl ("https://$script:CF_DOMAIN")
 
-Write-Header "DEPLOYMENT FINISHED!"
-Write-Success "Your application is now deployed to AWS!"
+Write-Header "DEPLOYMENT COMPLETE"
+Write-Host "Frontend (CloudFront) : https://$script:CF_DOMAIN"       -ForegroundColor Green
+Write-Host "Frontend (S3 direct)  : http://$script:S3_WEBSITE_DOMAIN" -ForegroundColor Green
+Write-Host "API health check      : http://$script:EC2_PUBLIC_IP`:$API_PORT/" -ForegroundColor Green
+Write-Host "Admin login           : admin@arecanut.com / adminpassword123" -ForegroundColor Green
+Write-Host ""
+Write-Host "Notes:" -ForegroundColor Yellow
+Write-Host "  - CloudFront needs ~15 min to finish deploying before https URL is live."
+Write-Host "  - EC2 needs ~2-3 min after launch to finish installing & starting the API."
+Write-Host "  - DB password & JWT were auto-generated and baked into the EC2 .env."
+Write-Host "  - Tear everything down with: .\cleanup.ps1"
