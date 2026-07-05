@@ -24,7 +24,7 @@ $RDS_INSTANCE_CLASS   = "db.t3.micro"
 $RDS_STORAGE_GB       = 20
 $DB_NAME              = "arecanut_auction"
 $DB_USER              = "arecanutadmin"
-$DB_PASSWORD          = ""                        # auto-generated if empty
+$DB_PASSWORD          = "adminadmin"              # memorable password for the demo (RDS min 8 chars)
 $DB_PORT              = "3306"
 
 # EC2 (backend API)
@@ -133,7 +133,18 @@ function Provision-Database {
 # STEP 2: EC2 BACKEND API
 # ---------------------------------------------------------------------------
 function Deploy-Backend {
-  Write-Header "STEP 2/4: EC2 BACKEND API"
+  Write-Header "STEP 2/5: EC2 BACKEND API"
+
+  # Idempotent: reuse an existing running instance (avoids duplicate EC2 on re-run)
+  $existingEc2 = Invoke-AwsJson @("ec2","describe-instances","--filters","Name=tag:Name,Values=$EC2_TAG_NAME","Name=instance-state-name,Values=pending,running","--region",$AWS_REGION)
+  if ($existingEc2 -and $existingEc2.Reservations.Count -gt 0) {
+    $inst = $existingEc2.Reservations[0].Instances[0]
+    $script:EC2_INSTANCE_ID = $inst.InstanceId
+    $script:EC2_PUBLIC_DNS  = $inst.PublicDnsName
+    $script:EC2_PUBLIC_IP   = $inst.PublicIpAddress
+    Write-Ok "Reusing existing EC2 $($script:EC2_INSTANCE_ID) -> $script:EC2_PUBLIC_DNS ($script:EC2_PUBLIC_IP)"
+    return
+  }
 
   # --- Bundle server code and upload to a private S3 code bucket ---
   Write-Step "Bundling server code..."
@@ -236,20 +247,9 @@ pm2 save
 # ---------------------------------------------------------------------------
 # STEP 3: S3 FRONTEND
 # ---------------------------------------------------------------------------
-function Deploy-Frontend {
-  param([string]$ApiUrl)
-  Write-Header "STEP 3/4: S3 FRONTEND"
-
-  Write-Step "Building React app (VITE_API_URL=$ApiUrl)..."
-  Push-Location client
-  "VITE_API_URL=$ApiUrl" | Out-File -FilePath ".env.production" -Encoding ascii
-  & npm install
-  & npm run build
-  if ($LASTEXITCODE -ne 0) { Pop-Location; Die "Frontend build failed." }
-  Pop-Location
-  Write-Ok "Frontend built"
-
-  Write-Step "Creating S3 website bucket ($script:FRONTEND_BUCKET)..."
+function Create-FrontendBucket {
+  Write-Header "STEP 3/5: S3 WEBSITE BUCKET"
+  Write-Step "Ensuring S3 website bucket ($script:FRONTEND_BUCKET)..."
   $exists = & aws s3 ls "s3://$script:FRONTEND_BUCKET" --region $AWS_REGION 2>$null
   if (-not $exists) {
     if ($AWS_REGION -eq "us-east-1") {
@@ -265,11 +265,28 @@ function Deploy-Frontend {
     & aws s3api put-bucket-policy --bucket $script:FRONTEND_BUCKET --policy "file://$polPath" --region $AWS_REGION | Out-Null
     & aws s3 website "s3://$script:FRONTEND_BUCKET" --index-document index.html --error-document index.html --region $AWS_REGION | Out-Null
     Write-Ok "Bucket created & configured as static website"
+  } else {
+    Write-Ok "Bucket already exists"
   }
+  $script:S3_WEBSITE_DOMAIN = "$script:FRONTEND_BUCKET.s3-website.$AWS_REGION.amazonaws.com"
+  Write-Ok "S3 website origin -> $script:S3_WEBSITE_DOMAIN"
+}
+
+function Publish-Frontend {
+  param([string]$ApiUrl)
+  Write-Header "STEP 5/5: BUILD & PUBLISH FRONTEND"
+  Write-Step "Building React app (VITE_API_URL=$ApiUrl)..."
+  Push-Location client
+  "VITE_API_URL=$ApiUrl" | Out-File -FilePath ".env.production" -Encoding ascii
+  # Use npm.cmd (the npm.ps1 shim mangles args -> "Unknown command: pm")
+  & npm.cmd install
+  & npm.cmd run build
+  if ($LASTEXITCODE -ne 0) { Pop-Location; Die "Frontend build failed." }
+  Pop-Location
+  Write-Ok "Frontend built"
 
   Write-Step "Uploading build to S3..."
   & aws s3 sync client/dist "s3://$script:FRONTEND_BUCKET" --delete --region $AWS_REGION | Out-Null
-  $script:S3_WEBSITE_DOMAIN = "$script:FRONTEND_BUCKET.s3-website.$AWS_REGION.amazonaws.com"
   Write-Ok "Uploaded -> http://$script:S3_WEBSITE_DOMAIN"
 }
 
@@ -277,7 +294,19 @@ function Deploy-Frontend {
 # STEP 4: CLOUDFRONT (S3 default + EC2 for /api/*)
 # ---------------------------------------------------------------------------
 function Deploy-CloudFront {
-  Write-Header "STEP 4/4: CLOUDFRONT CDN"
+  Write-Header "STEP 4/5: CLOUDFRONT CDN"
+
+  # Idempotent: reuse an existing distribution with our comment
+  $list = Invoke-AwsJson @("cloudfront","list-distributions")
+  if ($list -and $list.DistributionList.Items) {
+    $found = $list.DistributionList.Items | Where-Object { $_.Comment -eq "Arecanut Auction" } | Select-Object -First 1
+    if ($found) {
+      $script:CF_DIST_ID = $found.Id
+      $script:CF_DOMAIN  = $found.DomainName
+      Write-Ok "Reusing CloudFront $($script:CF_DIST_ID) -> https://$script:CF_DOMAIN"
+      return
+    }
+  }
 
   $caller = "arecanut-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
   $cfg = @"
@@ -336,8 +365,9 @@ function Deploy-CloudFront {
   [System.IO.File]::WriteAllText($cfgPath, $cfg)
 
   Write-Step "Creating CloudFront distribution..."
-  $dist = Invoke-AwsJson @("cloudfront","create-distribution","--distribution-config","file://$cfgPath","--region",$AWS_REGION)
-  if (-not $dist) { Die "CloudFront creation failed (check IAM permissions for cloudfront:CreateDistribution)." }
+  $cfOut = & aws cloudfront create-distribution --distribution-config "file://$cfgPath" 2>&1
+  if ($LASTEXITCODE -ne 0) { Write-Host ($cfOut | Out-String) -ForegroundColor Red; Die "CloudFront creation failed." }
+  $dist = $cfOut | ConvertFrom-Json
   $script:CF_DIST_ID = $dist.Distribution.Id
   $script:CF_DOMAIN  = $dist.Distribution.DomainName
   Write-Ok "CloudFront created -> https://$script:CF_DOMAIN (id $script:CF_DIST_ID)"
@@ -367,14 +397,19 @@ Write-Host "  EC2 API       : $EC2_INSTANCE_TYPE (Amazon Linux 2023)"
 Write-Host "  S3 frontend   : arecanut-frontend-<account>"
 Write-Host "  CloudFront    : S3 default + EC2 for /api/*"
 Write-Host "  Est. time     : ~25-30 min (RDS + CloudFront waits)`n"
-$confirm = Read-Host "This creates BILLABLE AWS resources. Proceed? (yes/no)"
-if ($confirm -ne "yes") { Die "Deployment cancelled." }
+if ($env:ARECANUT_AUTO_CONFIRM -eq "yes") {
+  Write-Host "Auto-confirm enabled (ARECANUT_AUTO_CONFIRM=yes)" -ForegroundColor DarkGray
+} else {
+  $confirm = Read-Host "This creates BILLABLE AWS resources. Proceed? (yes/no)"
+  if ($confirm -ne "yes") { Die "Deployment cancelled." }
+}
 
 Provision-Database
 Deploy-Backend
+Create-FrontendBucket
 Deploy-CloudFront
 # Build the frontend pointing at the CloudFront URL (same-origin /api routing)
-Deploy-Frontend -ApiUrl ("https://$script:CF_DOMAIN")
+Publish-Frontend -ApiUrl ("https://$script:CF_DOMAIN")
 
 Write-Header "DEPLOYMENT COMPLETE"
 Write-Host "Frontend (CloudFront) : https://$script:CF_DOMAIN"       -ForegroundColor Green

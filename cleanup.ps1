@@ -1,313 +1,162 @@
-﻿# Arecanut Auction - AWS Cleanup Script (PowerShell)
-# This script terminates all AWS resources created by deploy.ps1
-# WARNING: This is irreversible. All data will be deleted.
-
-# Configuration - MUST MATCH deploy.ps1
-$AWS_REGION = "ap-south-1"
-$EB_APP_NAME = "arecanut-auction"
-$EB_ENV_NAME = "arecanut-api-prod"
-$S3_BUCKET_NAME = "arecanut-frontend-prod"
-$RDS_DB_IDENTIFIER = "arecanut-mysql-prod"
-$CLOUDFRONT_DIST_ID = ""  # Fill in your CloudFront distribution ID if you have one
-
+# Arecanut Auction - AWS Cleanup Script (PowerShell)
 # ============================================================================
-# HELPER FUNCTIONS
+# Tears down EVERYTHING created by deploy.ps1:
+#   CloudFront distribution, EC2 API instance, RDS MySQL, S3 buckets, security groups.
+# WARNING: irreversible. All data is deleted.
 # ============================================================================
 
-function Write-Header {
-  param([string]$Message)
-  Write-Host "`n========================================" -ForegroundColor Red
-  Write-Host $Message -ForegroundColor Red
-  Write-Host "========================================`n" -ForegroundColor Red
+$ErrorActionPreference = "Continue"
+
+# ---------------------------------------------------------------------------
+# CONFIGURATION - MUST MATCH deploy.ps1
+# ---------------------------------------------------------------------------
+$AWS_REGION         = "ap-south-1"
+$RDS_DB_IDENTIFIER  = "arecanut-mysql-prod"
+$EC2_TAG_NAME       = "arecanut-api"
+$RDS_SG_NAME        = "arecanut-rds-sg"
+$EC2_SG_NAME        = "arecanut-api-sg"
+$CF_COMMENT         = "Arecanut Auction"     # used to find the distribution
+
+# ---------------------------------------------------------------------------
+# HELPERS
+# ---------------------------------------------------------------------------
+function Write-Header { param([string]$m) Write-Host "`n========================================" -ForegroundColor Red; Write-Host $m -ForegroundColor Red; Write-Host "========================================`n" -ForegroundColor Red }
+function Write-Step   { param([string]$m) Write-Host "`n> $m" -ForegroundColor Yellow }
+function Write-Ok     { param([string]$m) Write-Host "  [ok] $m" -ForegroundColor Green }
+function Write-Warn   { param([string]$m) Write-Host "  [warn] $m" -ForegroundColor DarkYellow }
+
+function Invoke-AwsJson {
+  param([string[]]$AwsArgs)
+  $out = & aws @AwsArgs 2>$null
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { return $null }
+  return ($out | ConvertFrom-Json)
 }
 
-function Write-Step {
-  param([string]$Message)
-  Write-Host "`n▶ $Message" -ForegroundColor Yellow
-}
-
-function Write-Success {
-  param([string]$Message)
-  Write-Host "✓ $Message" -ForegroundColor Green
-}
-
-function Write-Warning {
-  param([string]$Message)
-  Write-Host "⚠ $Message" -ForegroundColor Yellow
-}
-
-function Write-Error {
-  param([string]$Message)
-  Write-Host "`n✗ Error: $Message" -ForegroundColor Red
-  exit 1
-}
-
-function Check-Prerequisites {
-  Write-Step "Checking prerequisites..."
-
-  $awsCli = Get-Command aws -ErrorAction SilentlyContinue
-  if (-not $awsCli) {
-    Write-Error "AWS CLI not found. Install it with: pip install awscli"
-  }
-  Write-Success "AWS CLI is installed"
-
-  try {
-    $null = aws sts get-caller-identity --region $AWS_REGION
-  } catch {
-    Write-Error "AWS credentials not configured. Run: aws configure"
-  }
-  Write-Success "AWS credentials are configured"
-}
-
+# ---------------------------------------------------------------------------
+# CLOUDFRONT
+# ---------------------------------------------------------------------------
 function Cleanup-CloudFront {
-  if ([string]::IsNullOrEmpty($CLOUDFRONT_DIST_ID)) {
-    Write-Warning "CloudFront distribution ID not set. Skipping CloudFront cleanup."
-    Write-Step "To delete CloudFront manually:"
-    Write-Host "  1. Go to AWS Console > CloudFront > Distributions"
-    Write-Host "  2. Select your distribution"
-    Write-Host "  3. Click 'Disable' first"
-    Write-Host "  4. After ~15 minutes, click 'Delete'"
-    return
+  Write-Step "Looking for CloudFront distribution ('$CF_COMMENT')..."
+  $list = Invoke-AwsJson @("cloudfront","list-distributions")
+  if (-not $list -or -not $list.DistributionList.Items) { Write-Warn "No CloudFront distributions found"; return }
+  $dist = $list.DistributionList.Items | Where-Object { $_.Comment -eq $CF_COMMENT } | Select-Object -First 1
+  if (-not $dist) { Write-Warn "No matching CloudFront distribution"; return }
+
+  $id = $dist.Id
+  Write-Ok "Found distribution $id"
+
+  # Fetch current config + ETag
+  $cfgRaw = & aws cloudfront get-distribution-config --id $id 2>$null | ConvertFrom-Json
+  $etag = $cfgRaw.ETag
+
+  if ($cfgRaw.DistributionConfig.Enabled -eq $true) {
+    Write-Step "Disabling distribution (required before delete)..."
+    $cfgRaw.DistributionConfig.Enabled = $false
+    $tmp = Join-Path $env:TEMP "cf-disable.json"
+    ($cfgRaw.DistributionConfig | ConvertTo-Json -Depth 30) | Out-File -FilePath $tmp -Encoding utf8
+    $upd = & aws cloudfront update-distribution --id $id --distribution-config "file://$tmp" --if-match $etag 2>$null | ConvertFrom-Json
+    $etag = $upd.ETag
+    Write-Ok "Disabled. CloudFront must reach 'Deployed' state before deletion (~15 min)."
   }
 
-  Write-Step "Checking CloudFront distribution status..."
-
-  $distribution = aws cloudfront get-distribution --id $CLOUDFRONT_DIST_ID --region $AWS_REGION 2>$null | ConvertFrom-Json
-
-  if (-not $distribution) {
-    Write-Warning "CloudFront distribution not found (may already be deleted)"
-    return
-  }
-
-  $status = $distribution.Distribution.Status
-
-  if ($status -eq "Enabled") {
-    Write-Step "Disabling CloudFront distribution (required before deletion)..."
-
-    $distConfig = aws cloudfront get-distribution-config --id $CLOUDFRONT_DIST_ID --region $AWS_REGION | ConvertFrom-Json
-    $etag = $distConfig.ETag
-    $distConfig.DistributionConfig.Enabled = $false
-
-    $configJson = $distConfig.DistributionConfig | ConvertTo-Json -Depth 10
-    $configJson | Out-File -FilePath "$env:TEMP\cf-config.json" -Encoding UTF8
-
-    aws cloudfront update-distribution `
-      --id $CLOUDFRONT_DIST_ID `
-      --distribution-config file://`"$env:TEMP\cf-config.json`" `
-      --if-match $etag `
-      --region $AWS_REGION 2>$null | Out-Null
-
-    Write-Success "CloudFront distribution disabled"
-    Write-Warning "Note: CloudFront must remain disabled for ~15 minutes before it can be deleted."
-    Write-Warning "After waiting, manually delete it from AWS Console > CloudFront."
-  } elseif ($status -eq "Disabled") {
-    Write-Step "Deleting disabled CloudFront distribution..."
-
-    $distConfig = aws cloudfront get-distribution-config --id $CLOUDFRONT_DIST_ID --region $AWS_REGION | ConvertFrom-Json
-    $etag = $distConfig.ETag
-
-    aws cloudfront delete-distribution `
-      --id $CLOUDFRONT_DIST_ID `
-      --if-match $etag `
-      --region $AWS_REGION 2>$null | Out-Null
-
-    Write-Success "CloudFront distribution deleted"
-  }
-}
-
-function Cleanup-S3 {
-  Write-Step "Checking S3 bucket: $S3_BUCKET_NAME..."
-
-  $bucketExists = aws s3 ls "s3://$S3_BUCKET_NAME" --region $AWS_REGION 2>$null
-
-  if (-not $bucketExists) {
-    Write-Warning "S3 bucket not found (may already be deleted)"
-    return
-  }
-
-  Write-Step "Emptying S3 bucket..."
-  aws s3 rm "s3://$S3_BUCKET_NAME" --recursive --region $AWS_REGION
-  Write-Success "S3 bucket emptied"
-
-  Write-Step "Deleting S3 bucket..."
-  aws s3 rb "s3://$S3_BUCKET_NAME" --region $AWS_REGION
-  Write-Success "S3 bucket deleted"
-}
-
-function Cleanup-EB {
-  Write-Step "Checking Elastic Beanstalk environment: $EB_ENV_NAME..."
-
-  $environment = aws elasticbeanstalk describe-environments `
-    --application-name $EB_APP_NAME `
-    --environment-names $EB_ENV_NAME `
-    --region $AWS_REGION 2>$null | ConvertFrom-Json
-
-  if (-not $environment.Environments -or $environment.Environments.Count -eq 0) {
-    Write-Warning "EB environment not found (may already be deleted)"
-    return
-  }
-
-  Write-Step "Terminating EB environment..."
-  aws elasticbeanstalk terminate-environment `
-    --application-name $EB_APP_NAME `
-    --environment-name $EB_ENV_NAME `
-    --region $AWS_REGION
-
-  Write-Success "EB environment termination initiated (this takes 5-10 minutes)"
-  Write-Step "Waiting for EB environment to terminate..."
-
-  $maxAttempts = 60
-  $attempt = 0
-
-  while ($attempt -lt $maxAttempts) {
-    $status = aws elasticbeanstalk describe-environments `
-      --application-name $EB_APP_NAME `
-      --environment-names $EB_ENV_NAME `
-      --region $AWS_REGION 2>$null | ConvertFrom-Json | Select-Object -ExpandProperty Environments | Select-Object -ExpandProperty Status
-
-    if ($status -eq "Terminated" -or -not $status) {
-      Write-Success "EB environment terminated"
-      break
+  Write-Step "Waiting for distribution to finish deploying, then deleting..."
+  for ($i = 0; $i -lt 60; $i++) {
+    $d = Invoke-AwsJson @("cloudfront","get-distribution","--id",$id)
+    if ($d -and $d.Distribution.Status -eq "Deployed" -and $d.Distribution.DistributionConfig.Enabled -eq $false) {
+      $etag = (& aws cloudfront get-distribution-config --id $id 2>$null | ConvertFrom-Json).ETag
+      & aws cloudfront delete-distribution --id $id --if-match $etag 2>$null | Out-Null
+      if ($LASTEXITCODE -eq 0) { Write-Ok "CloudFront distribution deleted"; return }
     }
-
-    Write-Host -NoNewline "."
-    Start-Sleep -Seconds 10
-    $attempt++
+    Write-Host "." -NoNewline; Start-Sleep -Seconds 30
   }
+  Write-Warn "Distribution disabled but not yet deletable. Re-run cleanup.ps1 in ~15 min, or delete it in the console."
 }
 
-function Cleanup-EB-App {
-  Write-Step "Deleting Elastic Beanstalk application: $EB_APP_NAME..."
+# ---------------------------------------------------------------------------
+# EC2
+# ---------------------------------------------------------------------------
+function Cleanup-EC2 {
+  Write-Step "Looking for EC2 instance (tag Name=$EC2_TAG_NAME)..."
+  $r = Invoke-AwsJson @("ec2","describe-instances","--filters","Name=tag:Name,Values=$EC2_TAG_NAME","Name=instance-state-name,Values=pending,running,stopping,stopped","--region",$AWS_REGION)
+  $ids = @()
+  if ($r) { foreach ($res in $r.Reservations) { foreach ($inst in $res.Instances) { $ids += $inst.InstanceId } } }
+  if ($ids.Count -eq 0) { Write-Warn "No running EC2 instance found"; return }
 
-  $app = aws elasticbeanstalk describe-applications `
-    --application-names $EB_APP_NAME `
-    --region $AWS_REGION 2>$null | ConvertFrom-Json
-
-  if (-not $app.Applications -or $app.Applications.Count -eq 0) {
-    Write-Warning "EB application not found (may already be deleted)"
-    return
-  }
-
-  aws elasticbeanstalk delete-application `
-    --application-name $EB_APP_NAME `
-    --region $AWS_REGION
-
-  Write-Success "EB application deleted"
+  Write-Step "Terminating: $($ids -join ', ')..."
+  & aws ec2 terminate-instances --instance-ids $ids --region $AWS_REGION | Out-Null
+  & aws ec2 wait instance-terminated --instance-ids $ids --region $AWS_REGION
+  Write-Ok "EC2 instance(s) terminated"
 }
 
+# ---------------------------------------------------------------------------
+# RDS
+# ---------------------------------------------------------------------------
 function Cleanup-RDS {
-  Write-Step "Checking RDS database: $RDS_DB_IDENTIFIER..."
+  Write-Step "Looking for RDS instance '$RDS_DB_IDENTIFIER'..."
+  $db = Invoke-AwsJson @("rds","describe-db-instances","--db-instance-identifier",$RDS_DB_IDENTIFIER,"--region",$AWS_REGION)
+  if (-not $db) { Write-Warn "RDS instance not found"; return }
 
-  $database = aws rds describe-db-instances `
-    --db-instance-identifier $RDS_DB_IDENTIFIER `
-    --region $AWS_REGION 2>$null | ConvertFrom-Json
-
-  if (-not $database.DBInstances -or $database.DBInstances.Count -eq 0) {
-    Write-Warning "RDS database not found (may already be deleted)"
-    return
-  }
-
-  Write-Step "Deleting RDS database (without final snapshot)..."
-  aws rds delete-db-instance `
-    --db-instance-identifier $RDS_DB_IDENTIFIER `
-    --skip-final-snapshot `
-    --region $AWS_REGION
-
-  Write-Success "RDS database deletion initiated (this takes 5-10 minutes)"
+  Write-Step "Deleting RDS instance (no final snapshot)..."
+  & aws rds delete-db-instance --db-instance-identifier $RDS_DB_IDENTIFIER --skip-final-snapshot --delete-automated-backups --region $AWS_REGION | Out-Null
+  Write-Step "Waiting for RDS deletion (~5-10 min, needed before security group can be removed)..."
+  & aws rds wait db-instance-deleted --db-instance-identifier $RDS_DB_IDENTIFIER --region $AWS_REGION
+  Write-Ok "RDS instance deleted"
 }
 
+# ---------------------------------------------------------------------------
+# S3
+# ---------------------------------------------------------------------------
+function Cleanup-S3 {
+  $id = Invoke-AwsJson @("sts","get-caller-identity","--region",$AWS_REGION)
+  $acct = $id.Account
+  foreach ($bucket in @("arecanut-frontend-$acct","arecanut-deploy-$acct")) {
+    Write-Step "Checking S3 bucket $bucket..."
+    $exists = & aws s3 ls "s3://$bucket" --region $AWS_REGION 2>$null
+    if (-not $exists) { Write-Warn "$bucket not found"; continue }
+    & aws s3 rm "s3://$bucket" --recursive --region $AWS_REGION | Out-Null
+    & aws s3 rb "s3://$bucket" --region $AWS_REGION | Out-Null
+    Write-Ok "$bucket emptied and deleted"
+  }
+}
+
+# ---------------------------------------------------------------------------
+# SECURITY GROUPS (after EC2 + RDS are gone)
+# ---------------------------------------------------------------------------
 function Cleanup-SecurityGroups {
-  Write-Step "Checking for security groups to delete..."
-
-  $sgs = aws ec2 describe-security-groups `
-    --filters "Name=group-name,Values=arecanut*" `
-    --region $AWS_REGION 2>$null | ConvertFrom-Json
-
-  if (-not $sgs.SecurityGroups -or $sgs.SecurityGroups.Count -eq 0) {
-    Write-Warning "No project security groups found"
-    return
+  foreach ($name in @($EC2_SG_NAME,$RDS_SG_NAME)) {
+    Write-Step "Deleting security group $name..."
+    $sg = Invoke-AwsJson @("ec2","describe-security-groups","--filters","Name=group-name,Values=$name","--region",$AWS_REGION)
+    if (-not $sg -or $sg.SecurityGroups.Count -eq 0) { Write-Warn "$name not found"; continue }
+    $gid = $sg.SecurityGroups[0].GroupId
+    & aws ec2 delete-security-group --group-id $gid --region $AWS_REGION 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { Write-Ok "$name ($gid) deleted" } else { Write-Warn "$name still in use; re-run cleanup after RDS/EC2 fully gone" }
   }
-
-  Write-Step "Found security groups"
-  foreach ($sg in $sgs.SecurityGroups) {
-    Write-Step "Deleting security group: $($sg.GroupId)..."
-    aws ec2 delete-security-group --group-id $sg.GroupId --region $AWS_REGION 2>$null | Out-Null
-  }
-
-  Write-Success "Security groups cleaned up"
 }
 
-function Print-FinalChecklist {
-  Write-Header "CLEANUP CHECKLIST"
-
-  Write-Host "Automated cleanup completed:" -ForegroundColor Green
-  Write-Host "  ✓ Elastic Beanstalk environment terminated"
-  Write-Host "  ✓ Elastic Beanstalk application deleted"
-  Write-Host "  ✓ S3 bucket emptied and deleted"
-  Write-Host "  ✓ RDS database deletion initiated"
-  Write-Host "  ✓ Security groups cleaned up"
-  Write-Host ""
-
-  Write-Host "Manual cleanup required:" -ForegroundColor Yellow
-  Write-Host "  1. CloudFront Distribution"
-  Write-Host "     - If you have a CloudFront distribution, it has been disabled"
-  Write-Host "     - Wait 15 minutes, then delete it from AWS Console > CloudFront"
-  Write-Host ""
-
-  Write-Host "What to verify in AWS Console:" -ForegroundColor Yellow
-  Write-Host "  1. Go to Elastic Beanstalk > Applications"
-  Write-Host "     → $EB_APP_NAME should be gone"
-  Write-Host ""
-  Write-Host "  2. Go to S3"
-  Write-Host "     → $S3_BUCKET_NAME should be gone"
-  Write-Host ""
-  Write-Host "  3. Go to RDS > Databases"
-  Write-Host "     → $RDS_DB_IDENTIFIER should be gone (may take 10 minutes)"
-  Write-Host ""
-  Write-Host "  4. Go to Billing > Free Tier"
-  Write-Host "     → Verify all services show 0 usage"
-  Write-Host ""
-
-  Write-Host "After cleanup is complete:" -ForegroundColor Green
-  Write-Host "  - No more AWS charges for this project"
-  Write-Host "  - All data has been permanently deleted"
-  Write-Host "  - You can redeploy anytime by running deploy.ps1 again"
-}
-
-# ============================================================================
-# MAIN EXECUTION
-# ============================================================================
-
-Write-Header "ARECANUT AUCTION - AWS CLEANUP SCRIPT"
-
-Write-Host "WARNING: This script will DELETE all AWS resources created by deploy.ps1" -ForegroundColor Red
-Write-Host "This action is IRREVERSIBLE." -ForegroundColor Red
-Write-Host ""
-Write-Host "Resources that will be deleted:"
-Write-Host "  - Elastic Beanstalk environment: $EB_ENV_NAME"
-Write-Host "  - Elastic Beanstalk application: $EB_APP_NAME"
-Write-Host "  - S3 bucket: $S3_BUCKET_NAME"
-Write-Host "  - RDS database: $RDS_DB_IDENTIFIER"
-Write-Host "  - Security groups"
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+Write-Header "ARECANUT AUCTION - AWS CLEANUP"
+Write-Host "This DELETES all AWS resources created by deploy.ps1 (irreversible):" -ForegroundColor Red
+Write-Host "  - CloudFront distribution ($CF_COMMENT)"
+Write-Host "  - EC2 instance (tag $EC2_TAG_NAME)"
+Write-Host "  - RDS database ($RDS_DB_IDENTIFIER)"
+Write-Host "  - S3 buckets (arecanut-frontend-<account>, arecanut-deploy-<account>)"
+Write-Host "  - Security groups ($EC2_SG_NAME, $RDS_SG_NAME)"
 Write-Host ""
 
-$confirm = Read-Host "Are you absolutely sure you want to delete everything? (type 'yes' to confirm)"
-if ($confirm -ne "yes") {
-  Write-Host "Cleanup cancelled"
-  exit 0
+if ($env:ARECANUT_AUTO_CONFIRM -ne "yes") {
+  $confirm = Read-Host "Type 'yes' to delete everything"
+  if ($confirm -ne "yes") { Write-Host "Cancelled."; exit 0 }
 }
 
-Check-Prerequisites
+if (-not (Get-Command aws -ErrorAction SilentlyContinue)) { Write-Host "AWS CLI not found." -ForegroundColor Red; exit 1 }
 
-Write-Header "STARTING CLEANUP"
-
-Cleanup-EB
-Cleanup-EB-App
-Cleanup-S3
+Cleanup-CloudFront   # slow (disable + wait); start first
+Cleanup-EC2
 Cleanup-RDS
-Cleanup-CloudFront
+Cleanup-S3
 Cleanup-SecurityGroups
 
-Print-FinalChecklist
-
-Write-Header "CLEANUP FINISHED!"
+Write-Header "CLEANUP FINISHED"
+Write-Host "Verify in the console that RDS, EC2, CloudFront, and S3 are gone, and check Billing > Free Tier." -ForegroundColor Yellow
