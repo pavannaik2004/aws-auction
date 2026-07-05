@@ -139,7 +139,7 @@ zip --version | head -1
 ## Step 7 — Clone the repository
 
 ```bash
-git clone <your-github-repo-url> arecanut-auction
+git clone https://github.com/pavannaik2004/aws-auction.git arecanut-auction
 cd arecanut-auction
 ```
 
@@ -190,6 +190,13 @@ Admin login           : admin@arecanut.com / adminpassword123
 - **Full app** (once CloudFront finishes deploying, ~15 min): open the
   **CloudFront URL** in a browser.
 - **Log in** with `admin@arecanut.com` / `adminpassword123`.
+- **Prove the whole chain from the terminal** (frontend → CloudFront → EC2 → RDS):
+  ```bash
+  curl -X POST https://<cloudfront-domain>/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"admin@arecanut.com","password":"adminpassword123"}'
+  # -> returns a JWT token + user object if everything is wired correctly
+  ```
 
 ### Default credentials
 
@@ -231,6 +238,7 @@ is gone and check **Billing → Free Tier**.
 | CloudFront URL shows an error right after deploy | Normal — CloudFront takes ~15 min to propagate. Use the S3-direct URL or the EC2 IP meanwhile. |
 | Login fails | Ensure RDS finished creating and the EC2 boot script ran; re-run `./deploy.sh` (idempotent) to rebuild/redeploy. |
 | Access denied on an AWS call | The IAM policy may not be attached — recheck Step 2. |
+| Vite build error: `Cannot find module @rollup/rollup-linux-x64-gnu` | Known npm optional-dependency bug from a cross-platform `package-lock.json`. The deploy script already removes `client/node_modules` + `package-lock.json` before installing, so it is handled automatically. If you ever build the client by hand, run `rm -rf node_modules package-lock.json && npm install` first. |
 
 ## Notes / caveats
 
@@ -241,3 +249,39 @@ is gone and check **Billing → Free Tier**.
 - On **Windows** instead of Ubuntu, use the PowerShell twins: `pwsh -File .\deploy.ps1`
   and `pwsh -File .\cleanup.ps1` (they use `npm.cmd` and `Compress-Archive` instead of
   `npm`/`zip`, but do exactly the same thing).
+
+---
+
+## Appendix — Rehearse on Windows with WSL (recommended before the exam)
+
+You can practise the exact Ubuntu flow on your Windows machine using WSL. This whole
+deployment was validated end-to-end this way.
+
+1. Install Ubuntu (no interactive user prompt) and open it as root:
+   ```powershell
+   wsl --install -d Ubuntu --no-launch
+   wsl -d Ubuntu -u root
+   ```
+2. Inside Ubuntu, install the tools (same as Steps 4 & 6):
+   ```bash
+   apt-get update -y
+   apt-get install -y zip unzip curl git ca-certificates nodejs npm
+   cd /tmp && curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip \
+     && unzip -oq awscliv2.zip && ./aws/install --update
+   ```
+3. Reuse your **Windows** AWS credentials instead of re-running `aws configure`
+   (replace `<you>` with your Windows username):
+   ```bash
+   mkdir -p ~/.aws
+   cp /mnt/c/Users/<you>/.aws/credentials ~/.aws/credentials
+   cp /mnt/c/Users/<you>/.aws/config      ~/.aws/config
+   aws sts get-caller-identity        # confirm it works
+   ```
+4. Clone and run exactly as in Steps 7–8:
+   ```bash
+   cd ~ && git clone https://github.com/pavannaik2004/aws-auction.git arecanut && cd arecanut
+   chmod +x deploy.sh cleanup.sh
+   ./deploy.sh          # type: yes
+   # ... verify ...
+   ./cleanup.sh         # type: yes  (always tear down to stop billing)
+   ```
