@@ -149,7 +149,7 @@ eb deploy
 
 1. Create Elastic Beanstalk application (Node.js platform).
 2. When creating an environment, select **Single instance** (not "Load balanced") for Free Tier eligibility.
-3. Choose Node.js 18 platform branch.
+3. Choose **Node.js 18 running on 64bit Ubuntu** platform branch.
 4. Upload the `server/` folder as the application source bundle.
 5. Configure environment properties with the variables listed above (DB settings, JWT, Cloudinary, CORS_ORIGIN).
 6. Deploy.

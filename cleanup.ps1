@@ -1,9 +1,9 @@
-# Arecanut Auction - AWS Cleanup Script (PowerShell)
+﻿# Arecanut Auction - AWS Cleanup Script (PowerShell)
 # This script terminates all AWS resources created by deploy.ps1
 # WARNING: This is irreversible. All data will be deleted.
 
 # Configuration - MUST MATCH deploy.ps1
-$AWS_REGION = "us-east-1"
+$AWS_REGION = "ap-south-1"
 $EB_APP_NAME = "arecanut-auction"
 $EB_ENV_NAME = "arecanut-api-prod"
 $S3_BUCKET_NAME = "arecanut-frontend-prod"

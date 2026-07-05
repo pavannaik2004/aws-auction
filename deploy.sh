@@ -13,7 +13,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 # Configuration - EDIT THESE BEFORE RUNNING
-AWS_REGION="us-east-1"
+AWS_REGION="ap-south-1"
 EB_APP_NAME="arecanut-auction"
 EB_ENV_NAME="arecanut-api-prod"
 S3_BUCKET_NAME="arecanut-frontend-prod"
@@ -29,10 +29,10 @@ DB_PASSWORD=""
 # JWT Secret (generate a strong one)
 JWT_SECRET=""
 
-# Cloudinary Configuration
-CLOUDINARY_CLOUD_NAME=""
-CLOUDINARY_API_KEY=""
-CLOUDINARY_API_SECRET=""
+# Cloudinary Configuration (Get these from https://cloudinary.com/console)
+CLOUDINARY_CLOUD_NAME="drv6dcmld"
+CLOUDINARY_API_KEY="897511882144846"
+CLOUDINARY_API_SECRET="oGHbt3uNzjanrvagDfsj_whH5rc"
 
 # Frontend API URL (your EB environment URL, e.g., arecanut-api-prod.us-east-1.elasticbeanstalk.com)
 FRONTEND_API_URL=""
@@ -95,7 +95,7 @@ deploy_backend() {
   print_step "Checking if EB application exists..."
   if ! eb appversion --all 2>/dev/null | grep -q "$EB_APP_NAME"; then
     print_step "Creating EB application..."
-    eb init -p "Node.js 18 running on 64bit Amazon Linux 2023" "$EB_APP_NAME" --region "$AWS_REGION"
+    eb init -p "Node.js 18 running on 64bit Ubuntu" "$EB_APP_NAME" --region "$AWS_REGION"
     print_success "EB application created"
   else
     print_success "EB application already exists"

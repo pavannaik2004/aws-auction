@@ -1,4 +1,4 @@
-# Arecanut Auction - Automated AWS Deployment Script (PowerShell)
+﻿# Arecanut Auction - Automated AWS Deployment Script (PowerShell)
 # This script automates the entire deployment process to AWS
 # Prerequisites: AWS CLI installed and configured
 
@@ -6,14 +6,14 @@
 # CONFIGURATION - EDIT THESE BEFORE RUNNING
 # ============================================================================
 
-$AWS_REGION = "us-east-1"
+$AWS_REGION = "ap-south-1"
 $EB_APP_NAME = "arecanut-auction"
 $EB_ENV_NAME = "arecanut-api-prod"
 $S3_BUCKET_NAME = "arecanut-frontend-prod"
 $CLOUDFRONT_DIST_ID = ""  # Leave empty if not using CloudFront yet
 
 # Database Configuration
-$DB_HOST = ""  # e.g., mydb.abc123.us-east-1.rds.amazonaws.com
+$DB_HOST = ""  # e.g., mydb.abc123.ap-south-1.rds.amazonaws.com
 $DB_PORT = "3306"
 $DB_NAME = "arecanut_auction"
 $DB_USER = ""
@@ -22,10 +22,10 @@ $DB_PASSWORD = ""
 # JWT Secret (generate a strong one)
 $JWT_SECRET = ""
 
-# Cloudinary Configuration
-$CLOUDINARY_CLOUD_NAME = ""
-$CLOUDINARY_API_KEY = ""
-$CLOUDINARY_API_SECRET = ""
+# Cloudinary Configuration (Get these from https://cloudinary.com/console)
+$CLOUDINARY_CLOUD_NAME = "drv6dcmld"
+$CLOUDINARY_API_KEY = "897511882144846"
+$CLOUDINARY_API_SECRET = "oGHbt3uNzjanrvagDfsj_whH5rc"
 
 # Frontend API URL (your EB environment URL)
 $FRONTEND_API_URL = ""
@@ -95,7 +95,7 @@ function Deploy-Backend {
   Write-Success "Backend dependencies installed"
 
   Write-Step "Initializing EB application..."
-  eb init -p "Node.js 18 running on 64bit Amazon Linux 2023" $EB_APP_NAME --region $AWS_REGION -f
+  eb init -p "Node.js 18 running on 64bit Ubuntu" $EB_APP_NAME --region $AWS_REGION -f
 
   Write-Step "Creating EB environment (this may take 5-10 minutes)..."
   eb create $EB_ENV_NAME `
@@ -220,7 +220,9 @@ if ([string]::IsNullOrEmpty($DB_HOST)) {
 
   $JWT_SECRET = Read-Host "Enter JWT Secret (or press Enter to generate one)"
   if ([string]::IsNullOrEmpty($JWT_SECRET)) {
-    $JWT_SECRET = [System.Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+    $jwtBytes = New-Object byte[] 24
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($jwtBytes)
+    $JWT_SECRET = [System.Convert]::ToBase64String($jwtBytes)
   }
 
   $CLOUDINARY_CLOUD_NAME = Read-Host "Enter Cloudinary Cloud Name (optional)"

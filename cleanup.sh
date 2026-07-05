@@ -13,7 +13,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 # Configuration - MUST MATCH deploy.sh
-AWS_REGION="us-east-1"
+AWS_REGION="ap-south-1"
 EB_APP_NAME="arecanut-auction"
 EB_ENV_NAME="arecanut-api-prod"
 S3_BUCKET_NAME="arecanut-frontend-prod"
