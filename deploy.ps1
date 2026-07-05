@@ -278,6 +278,10 @@ function Publish-Frontend {
   Write-Step "Building React app (VITE_API_URL=$ApiUrl)..."
   Push-Location client
   "VITE_API_URL=$ApiUrl" | Out-File -FilePath ".env.production" -Encoding ascii
+  # Remove node_modules + lock so the correct platform binaries install
+  # (avoids the npm optional-dependency bug: @rollup/rollup-<platform> missing)
+  if (Test-Path node_modules)      { Remove-Item -Recurse -Force node_modules }
+  if (Test-Path package-lock.json) { Remove-Item -Force package-lock.json }
   # Use npm.cmd (the npm.ps1 shim mangles args -> "Unknown command: pm")
   & npm.cmd install
   & npm.cmd run build

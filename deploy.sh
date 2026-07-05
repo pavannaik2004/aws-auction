@@ -365,8 +365,11 @@ publish_frontend() {
   local api_url="$1"
   header "STEP 5/5: BUILD & PUBLISH FRONTEND"
   step "Building React app (VITE_API_URL=$api_url)..."
+  # Remove node_modules + lock so the correct platform binaries install
+  # (avoids the npm optional-dependency bug: @rollup/rollup-<platform> missing)
   ( cd client \
     && echo "VITE_API_URL=$api_url" > .env.production \
+    && rm -rf node_modules package-lock.json \
     && npm install \
     && npm run build ) || die "Frontend build failed."
   ok "Frontend built"
