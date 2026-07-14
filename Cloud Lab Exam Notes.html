@@ -1,0 +1,328 @@
+<title>Arecanut Auction — Cloud Lab Exam Notes</title>
+<style>
+  :root {
+    --ink: #1a1a1a;
+    --muted: #555;
+    --accent: #1f6f43;
+    --accent-light: #e8f3ec;
+    --line: #d4d4d4;
+    --code-bg: #f4f5f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", Calibri, Arial, sans-serif;
+    color: var(--ink);
+    line-height: 1.5;
+    font-size: 11pt;
+    margin: 0;
+  }
+  .page { max-width: 800px; margin: 0 auto; padding: 8mm 0; }
+  h1 {
+    font-size: 22pt;
+    color: var(--accent);
+    margin: 0 0 2px 0;
+    line-height: 1.15;
+  }
+  .subtitle { color: var(--muted); font-size: 11pt; margin-bottom: 4px; }
+  .meta {
+    font-size: 9.5pt; color: var(--muted);
+    border-top: 2px solid var(--accent);
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0; margin-bottom: 18px;
+    display: flex; flex-wrap: wrap; gap: 4px 22px;
+  }
+  h2 {
+    font-size: 14pt; color: var(--accent);
+    margin: 22px 0 8px 0; padding-bottom: 4px;
+    border-bottom: 1.5px solid var(--accent-light);
+    page-break-after: avoid;
+  }
+  h3 { font-size: 11.5pt; margin: 14px 0 5px 0; color: #222; page-break-after: avoid; }
+  p { margin: 6px 0; }
+  ul, ol { margin: 6px 0 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  code {
+    background: var(--code-bg); border: 1px solid var(--line);
+    border-radius: 3px; padding: 1px 5px;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 9.5pt;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px; padding: 9px 12px; overflow-x: auto;
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 9pt;
+    line-height: 1.45; margin: 8px 0; page-break-inside: avoid;
+  }
+  pre code { background: none; border: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 10pt; page-break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--accent-light); color: var(--accent); font-weight: 600; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .callout {
+    background: var(--accent-light); border-left: 3px solid var(--accent);
+    padding: 8px 12px; margin: 10px 0; border-radius: 4px; font-size: 10pt;
+  }
+  .arch {
+    background: #1e1e1e; color: #d8d8d8; border-radius: 5px;
+    padding: 14px 16px; font-family: Consolas, monospace; font-size: 9pt;
+    line-height: 1.6; margin: 10px 0; white-space: pre; overflow-x: auto;
+  }
+  .tag {
+    display: inline-block; background: var(--accent-light); color: var(--accent);
+    border: 1px solid #bcdac7; border-radius: 12px; padding: 1px 10px;
+    font-size: 8.5pt; margin: 2px 3px 2px 0;
+  }
+  .section { page-break-inside: avoid; }
+  footer { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 8px;
+    font-size: 8.5pt; color: var(--muted); text-align: center; }
+  @media print {
+    @page { size: A4; margin: 14mm 15mm; }
+    body { font-size: 10.5pt; }
+    .page { padding: 0; max-width: none; }
+    h2 { margin-top: 16px; }
+  }
+</style>
+
+<div class="page">
+
+  <h1>Arecanut Auction Platform</h1>
+  <div class="subtitle">Cloud Computing Lab — Exam Notes &amp; Viva Reference</div>
+  <div class="meta">
+    <span><strong>Project:</strong> E-Auction system for the APMC arecanut market</span>
+    <span><strong>Cloud:</strong> Amazon Web Services (AWS)</span>
+    <span><strong>Region:</strong> ap-south-1 (Mumbai)</span>
+  </div>
+
+  <!-- ABSTRACT -->
+  <section class="section">
+    <h2>1. Abstract</h2>
+    <p>
+      <strong>Arecanut Auction Platform</strong> is a full-stack web application that digitises the
+      <strong>APMC (Agricultural Produce Market Committee)</strong> bidding process for the arecanut
+      (betel nut) trade. It lets farmers list their produce as auction lots and lets licensed traders
+      place competitive bids in real time, with an admin overseeing the marketplace. The goal is to
+      replace the manual, in-person auction with a transparent, always-available online system.
+    </p>
+    <p>
+      The application follows a classic <strong>three-tier architecture</strong> — a React single-page
+      frontend, a Node.js/Express REST API, and a MySQL database — and is <strong>deployed on the
+      cloud (AWS)</strong> so it is accessible over the internet, scalable, and highly available.
+      The cloud deployment is fully automated by a <strong>single script</strong> that provisions every
+      resource using only the AWS CLI: an <strong>RDS</strong> managed database, an <strong>EC2</strong>
+      instance for the API, an <strong>S3</strong> bucket hosting the built frontend, and a
+      <strong>CloudFront</strong> CDN that gives the whole app one secure HTTPS address. This makes the
+      project a practical demonstration of <em>Infrastructure-as-Code, managed cloud services, content
+      delivery, and end-to-end automated deployment</em>.
+    </p>
+    <h3>Key features</h3>
+    <ul>
+      <li><strong>Farmer portal</strong> — create arecanut auction lots, set base price &amp; duration, track bids and sales.</li>
+      <li><strong>Trader portal</strong> — browse live auctions, place bids higher than the current highest, view purchase history.</li>
+      <li><strong>Admin dashboard</strong> — approve/reject users, monitor and terminate auctions, view transactions &amp; platform stats.</li>
+      <li><strong>Automated auction closure</strong> — a cron job closes expired auctions every minute and creates transactions for the winning bids.</li>
+      <li><strong>Security</strong> — JWT authentication, bcrypt password hashing, role-based access (Admin/Farmer/Trader), request validation and rate limiting.</li>
+    </ul>
+  </section>
+
+  <!-- TECHNOLOGIES -->
+  <section class="section">
+    <h2>2. Technologies Used</h2>
+    <table>
+      <tr><th>Layer</th><th>Technology</th><th>Role in the project</th></tr>
+      <tr><td><strong>Frontend</strong></td><td>React 19 (Vite), Tailwind CSS, React Router, Axios, Framer Motion</td><td>Single-page UI for farmers, traders and admin; built into static files by Vite.</td></tr>
+      <tr><td><strong>Backend</strong></td><td>Node.js 20, Express 5</td><td>REST API exposing <code>/api/*</code> routes for auth, auctions, bids and admin actions.</td></tr>
+      <tr><td><strong>Database</strong></td><td>MySQL 8 + Sequelize ORM</td><td>Stores users, auctions, bids and transactions; Sequelize handles models &amp; queries.</td></tr>
+      <tr><td><strong>Authentication</strong></td><td>JWT (jsonwebtoken) + bcryptjs</td><td>Token-based login; passwords hashed with bcrypt (10 salt rounds).</td></tr>
+      <tr><td><strong>Scheduling</strong></td><td>node-cron</td><td>Runs every minute to auto-close expired auctions.</td></tr>
+      <tr><td><strong>Validation / Security</strong></td><td>Joi, express-rate-limit, CORS</td><td>Request schema validation and API rate limiting.</td></tr>
+      <tr><td><strong>Media</strong></td><td>Cloudinary + Multer</td><td>Upload &amp; host product images.</td></tr>
+      <tr><td><strong>Process manager</strong></td><td>PM2</td><td>Keeps the Node API running on the EC2 server (auto-restart).</td></tr>
+      <tr><td><strong>Provisioning / DevOps</strong></td><td>AWS CLI, Bash / PowerShell script, Git &amp; GitHub</td><td>One script creates all cloud infrastructure; code hosted on GitHub, cloned onto the deploy machine.</td></tr>
+    </table>
+    <div>
+      <span class="tag">React</span><span class="tag">Vite</span><span class="tag">Tailwind CSS</span>
+      <span class="tag">Node.js</span><span class="tag">Express</span><span class="tag">MySQL</span>
+      <span class="tag">Sequelize</span><span class="tag">JWT</span><span class="tag">bcrypt</span>
+      <span class="tag">node-cron</span><span class="tag">PM2</span><span class="tag">AWS CLI</span>
+      <span class="tag">Git / GitHub</span>
+    </div>
+  </section>
+
+  <!-- CLOUD SERVICES -->
+  <section class="section">
+    <h2>3. Cloud Services Used (AWS)</h2>
+    <table>
+      <tr><th>AWS Service</th><th>Category</th><th>What it does here</th></tr>
+      <tr><td><strong>Amazon RDS</strong> (MySQL)</td><td>Managed Database</td><td>Hosts the MySQL database (<code>db.t3.micro</code>). AWS manages patching, backups &amp; availability — no DB server to maintain.</td></tr>
+      <tr><td><strong>Amazon EC2</strong></td><td>Compute (IaaS)</td><td>A virtual server (<code>t3.micro</code>, Ubuntu 22.04 LTS) running the Node/Express API on port 5000, managed by PM2.</td></tr>
+      <tr><td><strong>Amazon S3</strong></td><td>Object Storage</td><td>Two buckets — one hosts the built React frontend as a <em>static website</em>; a private one holds the zipped server code delivered to EC2 via a pre-signed URL.</td></tr>
+      <tr><td><strong>Amazon CloudFront</strong></td><td>CDN / Edge</td><td>One HTTPS domain for the whole app. Default requests → S3 (frontend); <code>/api/*</code> → EC2. This removes CORS / mixed-content issues.</td></tr>
+      <tr><td><strong>AWS IAM</strong></td><td>Security &amp; Identity</td><td>A dedicated deploy user + policy grants the CLI permission to create all the above resources.</td></tr>
+      <tr><td><strong>Security Groups &amp; VPC</strong></td><td>Networking</td><td>Virtual firewalls opening the needed ports (3306 for RDS, 22 + 5000 for EC2) inside the default VPC.</td></tr>
+    </table>
+
+    <h3>Architecture &amp; request flow</h3>
+    <div class="arch">        Browser
+           │  HTTPS
+           ▼
+   ┌─────────────────┐
+   │   CloudFront    │  ← single HTTPS domain (CDN)
+   └───────┬─────────┘
+     /api/*│         │ everything else
+           ▼         ▼
+   ┌──────────┐   ┌──────────┐
+   │   EC2    │   │    S3    │  ← React build
+   │ Node API │   │ (static  │
+   │  :5000   │   │  website)│
+   └────┬─────┘   └──────────┘
+        │ SQL
+        ▼
+   ┌──────────┐
+   │   RDS    │  ← MySQL database
+   └──────────┘</div>
+    <div class="callout">
+      <strong>Why CloudFront in front of both?</strong> The browser only ever talks to <em>one</em>
+      HTTPS origin. CloudFront routes <code>/api/*</code> to the EC2 API and everything else to the S3
+      frontend, so there is no cross-origin (CORS) problem and no insecure "mixed content" — the React
+      app is built with <code>VITE_API_URL</code> pointing at the CloudFront URL.
+    </div>
+  </section>
+
+  <!-- DEPLOYMENT STEPS -->
+  <section class="section">
+    <h2>4. Deployment Steps</h2>
+    <p>
+      Each AWS service is provisioned by hand — the database first, then the API server, then the
+      frontend hosting, and finally the CDN that ties them together. All resources are created in the
+      <strong>ap-south-1 (Mumbai)</strong> region.
+    </p>
+
+    <table>
+      <tr><th>#</th><th>Step</th><th>Service</th></tr>
+      <tr><td>1</td><td>Create the MySQL database</td><td>Amazon RDS</td></tr>
+      <tr><td>2</td><td>Launch the API server &amp; deploy the backend</td><td>Amazon EC2</td></tr>
+      <tr><td>3</td><td>Create the static-website bucket</td><td>Amazon S3</td></tr>
+      <tr><td>4</td><td>Create the CDN distribution</td><td>Amazon CloudFront</td></tr>
+      <tr><td>5</td><td>Build &amp; upload the frontend</td><td>React &rarr; S3</td></tr>
+      <tr><td>6</td><td>Verify the app end-to-end</td><td>Browser</td></tr>
+      <tr><td>7</td><td>Tear everything down</td><td>AWS Console</td></tr>
+    </table>
+
+    <h3>Step 1 — Create the database (Amazon RDS)</h3>
+    <ol>
+      <li>AWS Console &rarr; <strong>RDS</strong> &rarr; <strong>Create database</strong> &rarr; Standard create.</li>
+      <li>Engine <strong>MySQL</strong>; template <strong>Free tier</strong>; instance class <code>db.t3.micro</code>.</li>
+      <li>Set master username <code>arecanutadmin</code>, a master password, and initial DB name <code>arecanut_auction</code>.</li>
+      <li>Enable <strong>Public access</strong> and attach a <strong>security group</strong> that allows inbound <strong>TCP&nbsp;3306</strong> (MySQL).</li>
+      <li>Click Create and wait until the status is <strong>Available</strong> (~10 min), then copy the <strong>endpoint</strong> (the DB host) for the next step.</li>
+    </ol>
+
+    <h3>Step 2 — Launch the API server (Amazon EC2)</h3>
+    <ol>
+      <li>Console &rarr; <strong>EC2</strong> &rarr; <strong>Launch instance</strong>: AMI <strong>Ubuntu Server 22.04 LTS</strong>, type <code>t3.micro</code>, create/choose a key pair.</li>
+      <li>Security group: allow <strong>SSH (22)</strong> and <strong>Custom TCP 5000</strong> (the API port).</li>
+      <li>Launch, note the <strong>public IP / DNS</strong>, then SSH in and set up the backend:</li>
+    </ol>
+    <pre><code>ssh -i key.pem ubuntu@&lt;ec2-public-ip&gt;
+
+# install Node.js 20 + git
+sudo apt-get update
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt-get install -y nodejs git
+git clone https://github.com/pavannaik2004/aws-auction.git app
+cd app/server
+npm install --production
+
+# create the .env pointing at the RDS endpoint from Step 1
+cat &gt; .env &lt;&lt;EOF
+PORT=5000
+DB_HOST=&lt;rds-endpoint&gt;
+DB_PORT=3306
+DB_NAME=arecanut_auction
+DB_USER=arecanutadmin
+DB_PASSWORD=&lt;your-db-password&gt;
+JWT_SECRET=&lt;any-random-string&gt;
+NODE_ENV=production
+EOF
+
+node create_admin.js                    # seed the admin login
+sudo npm install -g pm2                 # process manager (keeps API running)
+pm2 start index.js --name arecanut-api
+pm2 save
+curl http://localhost:5000/             # -> Arecanut Auction API is running...</code></pre>
+
+    <h3>Step 3 — Create the website bucket (Amazon S3)</h3>
+    <ol>
+      <li>Console &rarr; <strong>S3</strong> &rarr; <strong>Create bucket</strong> (a globally-unique name, same region).</li>
+      <li><strong>Uncheck</strong> "Block all public access".</li>
+      <li>Bucket &rarr; <strong>Properties</strong> &rarr; enable <strong>Static website hosting</strong>; set the index &amp; error document to <code>index.html</code> (error &rarr; index makes React routing work).</li>
+      <li>Bucket &rarr; <strong>Permissions</strong> &rarr; add a bucket policy granting public <code>s3:GetObject</code> on the bucket's objects.</li>
+    </ol>
+
+    <h3>Step 4 — Create the CDN (Amazon CloudFront)</h3>
+    <ol>
+      <li>Console &rarr; <strong>CloudFront</strong> &rarr; <strong>Create distribution</strong>.</li>
+      <li><strong>Origin 1 (default):</strong> the <strong>S3 website endpoint</strong> from Step 3.</li>
+      <li><strong>Origin 2:</strong> the <strong>EC2 public DNS</strong> from Step 2, on <strong>port 5000</strong>.</li>
+      <li>Add a <strong>behavior</strong>: path pattern <code>/api/*</code> &rarr; the EC2 origin; allow all HTTP methods (GET, POST, PUT, DELETE…); forward query strings, cookies and the <code>Authorization</code> header; disable caching for it.</li>
+      <li>Set <strong>Viewer protocol policy</strong> to <em>Redirect HTTP to HTTPS</em>, and add custom error responses (403 &amp; 404 &rarr; <code>/index.html</code>, response code 200).</li>
+      <li>Create, wait ~15 min for it to deploy, and note the distribution domain (e.g. <code>xxxxxxxx.cloudfront.net</code>).</li>
+    </ol>
+    <div class="callout">
+      Now the browser only talks to <strong>one HTTPS domain</strong>: CloudFront sends <code>/api/*</code>
+      to EC2 and everything else to S3 — so there is no CORS or mixed-content problem.
+    </div>
+
+    <h3>Step 5 — Build &amp; upload the frontend (React &rarr; S3)</h3>
+    <p>On your local machine, point the React build at the CloudFront URL, build it, and upload the output to the S3 bucket:</p>
+    <pre><code>cd client
+echo "VITE_API_URL=https://&lt;cloudfront-domain&gt;" &gt; .env.production
+npm install
+npm run build                           # produces client/dist
+
+# upload the built site to the S3 bucket (or drag-and-drop dist/ in the console)
+aws s3 sync dist s3://&lt;your-bucket-name&gt; --delete</code></pre>
+
+    <h3>Step 6 — Verify</h3>
+    <p>Open the <strong>CloudFront URL</strong> in a browser and log in. To prove the whole chain
+      (frontend &rarr; CloudFront &rarr; EC2 &rarr; RDS) from a terminal:</p>
+    <pre><code>curl -X POST https://&lt;cloudfront-domain&gt;/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@arecanut.com","password":"adminpassword123"}'
+# -> returns a JWT token + user object if everything is wired correctly</code></pre>
+    <table>
+      <tr><th>Purpose</th><th>Username</th><th>Password</th></tr>
+      <tr><td>App admin login</td><td><code>admin@arecanut.com</code></td><td><code>adminpassword123</code></td></tr>
+      <tr><td>RDS MySQL master</td><td><code>arecanutadmin</code></td><td>(the password you set in Step 1)</td></tr>
+    </table>
+
+    <h3>Step 7 — Tear down (to stop billing)</h3>
+    <p>After the demo, delete the resources in this order so nothing keeps billing:</p>
+    <ol style="margin-bottom:0">
+      <li><strong>CloudFront</strong> — disable the distribution, then delete it.</li>
+      <li><strong>EC2</strong> — terminate the instance.</li>
+      <li><strong>RDS</strong> — delete the database (skip the final snapshot for a demo).</li>
+      <li><strong>S3</strong> — empty, then delete the bucket.</li>
+      <li><strong>Security groups</strong> — delete the ones you created for RDS and EC2.</li>
+    </ol>
+  </section>
+
+  <!-- QUICK VIVA -->
+  <section class="section">
+    <h2>5. Quick Viva Points</h2>
+    <ul>
+      <li><strong>IaaS vs PaaS:</strong> EC2 is IaaS (you manage the OS &amp; app); RDS is a managed/PaaS-style DB (AWS manages the engine).</li>
+      <li><strong>Why RDS over MySQL on EC2?</strong> Automated backups, patching, and availability — less to maintain.</li>
+      <li><strong>Why S3 for the frontend?</strong> It's a built static site (HTML/CSS/JS) — object storage is cheaper and simpler than a server.</li>
+      <li><strong>What is CloudFront?</strong> A CDN that caches content at edge locations, adds HTTPS, and here also routes API traffic to EC2.</li>
+      <li><strong>Security group:</strong> a virtual firewall controlling inbound/outbound ports for RDS (3306) and EC2 (22, 5000).</li>
+      <li><strong>PM2:</strong> a Node process manager that keeps the API running on EC2 and restarts it automatically if it crashes or the server reboots.</li>
+      <li><strong>Why build the frontend <em>after</em> CloudFront exists?</strong> <code>VITE_API_URL</code> must be baked into the build, so we point it at the CloudFront domain before running <code>npm run build</code>.</li>
+    </ul>
+  </section>
+
+  <footer>
+    Arecanut Auction Platform · Cloud Computing Lab Exam Notes · Deployed on AWS (RDS + EC2 + S3 + CloudFront)
+  </footer>
+
+</div>

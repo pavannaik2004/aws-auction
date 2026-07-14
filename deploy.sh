@@ -181,13 +181,13 @@ deploy_backend() {
     ok "Reusing security group $api_sg"
   fi
 
-  # --- Resolve latest Amazon Linux 2023 AMI ---
-  step "Resolving latest Amazon Linux 2023 AMI..."
+  # --- Resolve latest Ubuntu 22.04 LTS AMI (Canonical) ---
+  step "Resolving latest Ubuntu 22.04 LTS AMI..."
   local ami
-  ami=$(aws ec2 describe-images --owners amazon \
-    --filters "Name=name,Values=al2023-ami-2023.*-x86_64" "Name=state,Values=available" \
+  ami=$(aws ec2 describe-images --owners 099720109477 \
+    --filters "Name=name,Values=ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*" "Name=state,Values=available" \
     --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text --region "$AWS_REGION")
-  [ -n "$ami" ] && [ "$ami" != "None" ] || die "Could not resolve an AL2023 AMI."
+  [ -n "$ami" ] && [ "$ami" != "None" ] || die "Could not resolve an Ubuntu 22.04 AMI."
   ok "AMI $ami"
 
   # --- Build user-data (installs Node, downloads code, writes .env, starts API, seeds admin) ---
@@ -195,7 +195,11 @@ deploy_backend() {
   cat > "$ud_path" <<UDEOF
 #!/bin/bash
 set -xe
-dnf install -y nodejs unzip
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl unzip ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt-get install -y nodejs
 mkdir -p /opt/app && cd /opt/app
 curl -sSL "$presigned" -o /opt/app/server.zip
 unzip -o /opt/app/server.zip -d /opt/app
@@ -396,7 +400,7 @@ ok "Default VPC $VPC_ID"
 echo -e "\nPlan:"
 echo "  Region        : $AWS_REGION"
 echo "  RDS           : $RDS_DB_IDENTIFIER ($RDS_INSTANCE_CLASS, MySQL)"
-echo "  EC2 API       : $EC2_INSTANCE_TYPE (Amazon Linux 2023)"
+echo "  EC2 API       : $EC2_INSTANCE_TYPE (Ubuntu 22.04 LTS)"
 echo "  S3 frontend   : arecanut-frontend-<account>"
 echo "  CloudFront    : S3 default + EC2 for /api/*"
 echo -e "  Est. time     : ~25-30 min (RDS + CloudFront waits)\n"

@@ -182,19 +182,23 @@ function Deploy-Backend {
   }
   $script:API_SG_ID = $apiSgId
 
-  # --- Resolve latest Amazon Linux 2023 AMI ---
-  Write-Step "Resolving latest Amazon Linux 2023 AMI..."
-  $amiId = (& aws ec2 describe-images --owners amazon `
-    --filters "Name=name,Values=al2023-ami-2023.*-x86_64" "Name=state,Values=available" `
+  # --- Resolve latest Ubuntu 22.04 LTS AMI (Canonical) ---
+  Write-Step "Resolving latest Ubuntu 22.04 LTS AMI..."
+  $amiId = (& aws ec2 describe-images --owners 099720109477 `
+    --filters "Name=name,Values=ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*" "Name=state,Values=available" `
     --query "sort_by(Images,&CreationDate)[-1].ImageId" --output text --region $AWS_REGION)
-  if ([string]::IsNullOrWhiteSpace($amiId) -or $amiId -eq "None") { Die "Could not resolve an AL2023 AMI." }
+  if ([string]::IsNullOrWhiteSpace($amiId) -or $amiId -eq "None") { Die "Could not resolve an Ubuntu 22.04 AMI." }
   Write-Ok "AMI $amiId"
 
   # --- Build user-data (installs Node, downloads code, writes .env, starts API, seeds admin) ---
   $userData = @"
 #!/bin/bash
 set -xe
-dnf install -y nodejs unzip
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y curl unzip ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt-get install -y nodejs
 mkdir -p /opt/app && cd /opt/app
 curl -sSL "$presigned" -o /opt/app/server.zip
 unzip -o /opt/app/server.zip -d /opt/app
@@ -397,7 +401,7 @@ if ([string]::IsNullOrEmpty($JWT_SECRET))  { $JWT_SECRET  = New-RandomAlnum 32 }
 Write-Host "`nPlan:" -ForegroundColor Cyan
 Write-Host "  Region        : $AWS_REGION"
 Write-Host "  RDS           : $RDS_DB_IDENTIFIER ($RDS_INSTANCE_CLASS, MySQL)"
-Write-Host "  EC2 API       : $EC2_INSTANCE_TYPE (Amazon Linux 2023)"
+Write-Host "  EC2 API       : $EC2_INSTANCE_TYPE (Ubuntu 22.04 LTS)"
 Write-Host "  S3 frontend   : arecanut-frontend-<account>"
 Write-Host "  CloudFront    : S3 default + EC2 for /api/*"
 Write-Host "  Est. time     : ~25-30 min (RDS + CloudFront waits)`n"
